@@ -29,8 +29,12 @@
 #define MT6789_UFSHCI_SIZE    0x3000ULL
 #define UFSHCI_REG_CAP        0x00u
 #define UFSHCI_REG_VER        0x08u
+#define UFSHCI_REG_IS         0x20u
+#define UFSHCI_REG_IE         0x24u
 #define UFSHCI_REG_HCS        0x30u
 #define UFSHCI_REG_HCE        0x34u
+#define UFSHCI_REG_UTRLRSR    0x60u
+#define UFSHCI_REG_UTMRLRSR   0x80u
 
 #pragma pack(1)
 typedef struct {
@@ -107,7 +111,12 @@ MtkUfsHcAllocateBuffer (
     return EFI_UNSUPPORTED;
   }
 
-  Status = gBS->AllocatePages (AllocateAnyPages, MemoryType, Pages, &Addr);
+  // Keep DMA descriptors (UTRL/UTMRL/UCD/PRDT) strictly below 4 GB for 32-bit DMA compatibility
+  Addr   = 0xFFFFFFFFULL;
+  Status = gBS->AllocatePages (AllocateMaxAddress, MemoryType, Pages, &Addr);
+  if (EFI_ERROR (Status)) {
+    Status = gBS->AllocatePages (AllocateAnyPages, MemoryType, Pages, &Addr);
+  }
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -372,6 +381,20 @@ MtkUfsHostControllerDxeEntry (
     DEBUG ((DEBUG_WARN, "MtkUfsHcDxe: UFSHCI link not active (eMMC device?), skipping UFS.\n"));
     return EFI_UNSUPPORTED;
   }
+
+  // Stop LK's active UTRL/UTMRL rings and mask/clear stale interrupts BEFORE UfsPassThruDxe
+  // reprograms UTRLBA/UTMRLBA (UFSHCI 2.1 requires UTRLRSR=0/UTMRLRSR=0 before updating base addrs),
+  // while keeping HCE=1 and the live M-PHY HS-G3 UniPro link completely intact!
+  MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IE), 0u);
+  MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_UTRLRSR), 0u);
+  MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_UTMRLRSR), 0u);
+  {
+    UINT32  StaleIs = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IS));
+    if (StaleIs != 0u) {
+      MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IS), StaleIs);
+    }
+  }
+  MemoryFence ();
 
   // Install EDKII_UFS_HC_PLATFORM_PROTOCOL v3 (SkipHceReenable + SkipLinkStartup) FIRST
   // so UfsPassThruDxe preserves LK's live MT6789 M-PHY HS-G3 link instead of resetting HCE=0!

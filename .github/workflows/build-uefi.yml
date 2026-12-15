@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag (e.g. uefi-r6)"
+        description: "GitHub Release tag (e.g. uefi-r7)"
         required: false
-        default: "uefi-r6"
+        default: "uefi-r7"
 
 permissions:
   contents: write
@@ -85,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ github.event.inputs.release_tag || 'uefi-r6' }}"
+          TAG="${{ github.event.inputs.release_tag || 'uefi-r7' }}"
           gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
           cat <<EOF > out/RELEASE_NOTES.md
           ## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
