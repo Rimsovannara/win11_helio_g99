@@ -29,7 +29,6 @@ class CommonPlatform():
         "Silicon/MediaTek",
         "Silicon/Silicium",
         "Silicium-ACPI",
-        "Silicium-ACPI/Platforms/MediaTek",
         "Silicium-ACPI/Silicon/MediaTek"
     )
 
