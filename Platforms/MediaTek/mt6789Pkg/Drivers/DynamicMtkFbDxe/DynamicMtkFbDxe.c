@@ -280,6 +280,18 @@ MapAndReserveFrameBuffer (
   MapEnd  = ALIGN_VALUE (BaseAddress + BufferSize, SIZE_4KB);
   MapLen  = MapEnd - MapBase;
 
+  // MemoryMapLib probes disp_ovl0 before MMU init and maps "Display Reserved" as
+  // WRITE_THROUGH + EfiReservedMemoryType. If already covered, avoid touching live TTBR0.
+  EFI_MEMORY_REGION_DESCRIPTOR EarlyFb;
+  ZeroMem (&EarlyFb, sizeof (EarlyFb));
+  if (!EFI_ERROR (LocateMemoryRegionByName ("Display Reserved", &EarlyFb)) &&
+      EarlyFb.Address != 0 &&
+      MapBase >= EarlyFb.Address &&
+      MapEnd <= EarlyFb.Address + EarlyFb.Length) {
+    DEBUG ((EFI_D_WARN, "DynamicMtkFbDxe: FB 0x%llx..0x%llx already mapped & reserved by SEC\n", MapBase, MapEnd));
+    return EFI_SUCCESS;
+  }
+
   Status = gDS->GetMemorySpaceDescriptor (MapBase, &GcdDesc);
   if (EFI_ERROR (Status) || GcdDesc.GcdMemoryType == EfiGcdMemoryTypeNonExistent) {
     Status = gDS->AddMemorySpace (

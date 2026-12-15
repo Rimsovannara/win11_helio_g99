@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag (e.g. uefi-r2)"
+        description: "GitHub Release tag (e.g. uefi-r3)"
         required: false
-        default: "uefi-r2"
+        default: "uefi-r3"
 
 permissions:
   contents: write
@@ -54,20 +54,23 @@ jobs:
         run: |
           bash ./setup_env.sh -p apt
 
-      - name: Build Universal MT6789 UEFI (RELEASE)
+      - name: Build Universal MT6789 UEFI (RELEASE & DEBUG)
         working-directory: Mu-Silicium
         run: |
           python3 ./build_uefi.py -d mt6789 -r RELEASE
+          python3 ./build_uefi.py -d mt6789 -r DEBUG
 
-      - name: Package Universal Boot Images (BootShim ARM64 + Header v4 & v0) + ACPI Bundle
+      - name: Package Universal Boot Images (BootShim ARM64 + Header v4 & v0 + DEBUG) + ACPI Bundle
         run: |
           mkdir -p out
           cp Mu-Silicium/Build/mt6789Pkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd out/UEFI-MT6789-Universal.fd
+          cp Mu-Silicium/Build/mt6789Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd out/UEFI-MT6789-Universal-DEBUG.fd
           python3 overlay/Scripts/wrap_bootshim.py out/UEFI-MT6789-Universal.fd out UEFI-MT6789-Universal
+          python3 overlay/Scripts/wrap_bootshim.py out/UEFI-MT6789-Universal-DEBUG.fd out UEFI-MT6789-Universal-DEBUG
           (cd Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables && zip -r "$GITHUB_WORKSPACE/out/MT6789-ACPI-Tables.zip" *.aml DSDT.asl)
 
           cd out
-          sha256sum UEFI-MT6789-Universal-boot-v4.img UEFI-MT6789-Universal-boot-v0.img UEFI-MT6789-Universal.fd MT6789-ACPI-Tables.zip > SHA256SUMS.txt
+          sha256sum UEFI-MT6789-Universal-boot-v4.img UEFI-MT6789-Universal-boot-v0.img UEFI-MT6789-Universal-DEBUG-boot-v4.img UEFI-MT6789-Universal.fd MT6789-ACPI-Tables.zip > SHA256SUMS.txt
           ls -lh
 
       - name: Upload Build Artifacts
@@ -80,7 +83,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ github.event.inputs.release_tag || 'uefi-r2' }}"
+          TAG="${{ github.event.inputs.release_tag || 'uefi-r3' }}"
           gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
           cat <<EOF > out/RELEASE_NOTES.md
           ## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
@@ -94,6 +97,6 @@ jobs:
           - **Universal ARM64 BootShim**: Relocates \`SILICIUM_UEFI.fd\` to \`0x42000000\` from ANY MT6789 LK load address (\`0x40000000\`, \`0x40080000\`, \`0x40400000\`) with zero self-overwrite and full I-cache invalidation.
           - **Safe Non-Destructive Testing**: Boot via \`UEFI-MT6789-Universal-boot-v4.img\` (Android 12–16 GKI 5.10+) or \`UEFI-MT6789-Universal-boot-v0.img\` (legacy Android 11/12).
           EOF
-          gh release create "$TAG" out/UEFI-MT6789-Universal-boot-v4.img out/UEFI-MT6789-Universal-boot-v0.img out/UEFI-MT6789-Universal.fd out/MT6789-ACPI-Tables.zip out/SHA256SUMS.txt -R "${{ github.repository }}" \
+          gh release create "$TAG" out/UEFI-MT6789-Universal-boot-v4.img out/UEFI-MT6789-Universal-boot-v0.img out/UEFI-MT6789-Universal-DEBUG-boot-v4.img out/UEFI-MT6789-Universal.fd out/MT6789-ACPI-Tables.zip out/SHA256SUMS.txt -R "${{ github.repository }}" \
             --title "Universal Windows 11 ARM64 UEFI — MediaTek Helio G99 (MT6789) ${TAG}" \
             --notes-file out/RELEASE_NOTES.md

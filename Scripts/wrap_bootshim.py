@@ -26,7 +26,7 @@ def build_bootshim() -> bytes:
         "<IIQQQQQQ4sI",
         0x10000401,          # 0x00: adr x1, #0x80 (_Payload)
         0x1400000F,          # 0x04: b #0x40 (_Start)
-        0x0000000000080000,  # 0x08: text_offset = 512 KiB (standard ARM64 kernel)
+        0x0000000000000000,  # 0x08: text_offset = 0 (exact match to MT6789 GKI 5.10+ LK)
         0x0000000000300000,  # 0x10: image_size = 3 MiB
         0x000000000000000A,  # 0x18: flags (LE, 4KB pages, anywhere)
         0, 0, 0,             # 0x20..0x37: reserved

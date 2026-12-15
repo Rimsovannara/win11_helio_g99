@@ -10,10 +10,6 @@ APRIORI DXE {
   INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
 
-  # Dynamic OVL0 Framebuffer Driver MUST run before RamManagerDxe so it
-  # reserves the device's live LK framebuffer region before free RAM is mapped.
-  INF mt6789Pkg/Drivers/DynamicMtkFbDxe/DynamicMtkFbDxe.inf
-
   INF MediaTekPkg/Drivers/GpioDxe/GpioDxe.inf
   INF MediaTekPkg/Drivers/ClockDxe/ClockDxe.inf
   INF MediaTekPkg/Drivers/PmicWrapperDxe/PmicWrapperDxe.inf
@@ -38,6 +34,8 @@ APRIORI DXE {
   INF MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   INF MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
+
+  INF mt6789Pkg/Drivers/DynamicMtkFbDxe/DynamicMtkFbDxe.inf
 
   INF SiliciumPkg/Drivers/KeypadDeviceDxe/KeypadDeviceDxe.inf
   INF SiliciumPkg/Drivers/KeypadDxe/KeypadDxe.inf
