@@ -64,23 +64,23 @@ jobs:
           mkdir -p out
           cp Mu-Silicium/Mu-mt6789.img out/UEFI-MT6789-Universal-boot-v4.img
 
-          # Also package Header v2 boot image for older Android 11/12 MT6789 bootloaders
+          # Also package Header v0/legacy boot image for older Android 11/12 MT6789 bootloaders
           python3 Mu-Silicium/Resources/Scripts/mkbootimg.py \
             --kernel Mu-Silicium/Build/mt6789Pkg/mt6789-kernel \
             --ramdisk Mu-Silicium/Resources/ramdisk \
-            --header_version 2 \
+            --header_version 0 \
             --base 0x40000000 \
             --kernel_offset 0x00080000 \
             --ramdisk_offset 0x04000000 \
             --tags_offset 0x00000100 \
             --pagesize 2048 \
-            -o out/UEFI-MT6789-Universal-boot-v2.img
+            -o out/UEFI-MT6789-Universal-boot-v0.img
 
           cp Mu-Silicium/Build/mt6789Pkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd out/UEFI-MT6789-Universal.fd
           (cd Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables && zip -r "$GITHUB_WORKSPACE/out/MT6789-ACPI-Tables.zip" *.aml DSDT.asl)
 
           cd out
-          sha256sum UEFI-MT6789-Universal-boot-v4.img UEFI-MT6789-Universal-boot-v2.img UEFI-MT6789-Universal.fd MT6789-ACPI-Tables.zip > SHA256SUMS.txt
+          sha256sum UEFI-MT6789-Universal-boot-v4.img UEFI-MT6789-Universal-boot-v0.img UEFI-MT6789-Universal.fd MT6789-ACPI-Tables.zip > SHA256SUMS.txt
           ls -lh
 
       - name: Upload Build Artifacts
