@@ -94,8 +94,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event.inputs.release_tag || 'uefi-r1' }}"
-          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" out/* \
+          gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" out/* -R "${{ github.repository }}" \
             --title "Universal Windows 11 ARM64 UEFI — MediaTek Helio G99 (MT6789) ${TAG}" \
             --notes "## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
 
