@@ -15,47 +15,53 @@ import struct
 import sys
 from pathlib import Path
 
-FD_BASE = 0x42000000
+FD_BASE = 0x50000000
 FD_SIZE = 0x00200000
 
 
 def build_bootshim() -> bytes:
-    """128-byte ARM64 Linux Image Header + position-independent relocator -> 0x42000000."""
+    """128-byte ARM64 Linux Image Header + position-independent relocator -> 0x50000000.
+
+    Matches linux-mediatek/edk2-mtk BootShim.S (text_offset=0, image_size=0, flags=0),
+    disables the MT6789 watchdog (0x10007000 = 0x22000000) before relocating, flushes
+    I-cache, and branches to FD_BASE (0x50000000 — clear of LK/DTB/BL31 0x40000000..0x48400000).
+    """
     shim = bytearray()
     shim += struct.pack(
         "<IIQQQQQQ4sI",
         0x10000401,          # 0x00: adr x1, #0x80 (_Payload)
         0x1400000F,          # 0x04: b #0x40 (_Start)
-        0x0000000000000000,  # 0x08: text_offset = 0 (exact match to MT6789 GKI 5.10+ LK)
-        0x0000000000300000,  # 0x10: image_size = 3 MiB
-        0x000000000000000A,  # 0x18: flags (LE, 4KB pages, anywhere)
+        0x0000000000000000,  # 0x08: text_offset = 0 (edk2-mtk MT6789 standard)
+        0x0000000000000000,  # 0x10: image_size = 0 (edk2-mtk MT6789 standard)
+        0x0000000000000000,  # 0x18: flags = 0 (edk2-mtk MT6789 standard)
         0, 0, 0,             # 0x20..0x37: reserved
         b"ARM\x64",          # 0x38: ARM64 Linux Image magic
         0,                   # 0x3C: reserved
     )
     assert len(shim) == 0x40
 
-    # MOVZ x5, #0x4200, LSL #16 -> 0xD2800000 | (1 << 21) | (0x4200 << 5) | 5 = 0xD2A84005
-    movz_x5_4200 = 0xD2800000 | (1 << 21) | ((FD_BASE >> 16) << 5) | 5
-    movz_x6_0020 = 0xD2800000 | (1 << 21) | ((FD_SIZE >> 16) << 5) | 6
+    movz_x5_base = 0xD2800000 | (1 << 21) | ((FD_BASE >> 16) << 5) | 5
+    movz_x6_size = 0xD2800000 | (1 << 21) | ((FD_SIZE >> 16) << 5) | 6
 
     code = [
-        0xAA0103E4,   # 0x40: mov x4, x1
-        movz_x5_4200, # 0x44: movz x5, #0x4200, lsl #16 (0x42000000)
-        0xEB05009F,   # 0x48: cmp x4, x5
-        0x540000E0,   # 0x4C: b.eq _Entry (0x68)
-        movz_x6_0020, # 0x50: movz x6, #0x0020, lsl #16 (0x00200000)
-        0xA8C10C82,   # 0x54: ldp x2, x3, [x4], #16
-        0xA8810CA2,   # 0x58: stp x2, x3, [x5], #16
-        0xF10040C6,   # 0x5C: subs x6, x6, #16
-        0x54FFFFA1,   # 0x60: b.ne _CopyLoop (0x54)
-        movz_x5_4200, # 0x64: movz x5, #0x4200, lsl #16 (0x42000000)
-        0xD5033F9F,   # 0x68: dsb sy
-        0xD508751F,   # 0x6C: ic iallu
+        # Disable MT6789 WatchDog Timer immediately: *(uint32_t*)0x10007000 = 0x22000000
+        0xD2A20009,   # 0x40: movz x9, #0x1000, lsl #16
+        0xF28E0009,   # 0x44: movk x9, #0x7000
+        0x52A4400A,   # 0x48: movz w10, #0x2200, lsl #16
+        0xB900012A,   # 0x4C: str w10, [x9]
+        # Relocate SILICIUM_UEFI.fd from _Payload (x1) -> 0x50000000
+        0xAA0103E4,   # 0x50: mov x4, x1
+        movz_x5_base, # 0x54: movz x5, #0x5000, lsl #16 (0x50000000)
+        movz_x6_size, # 0x58: movz x6, #0x0020, lsl #16 (0x00200000)
+        0xA8C10C82,   # 0x5C: ldp x2, x3, [x4], #16
+        0xA8810CA2,   # 0x60: stp x2, x3, [x5], #16
+        0xF10040C6,   # 0x64: subs x6, x6, #16
+        0x54FFFFA1,   # 0x68: b.ne _CopyLoop (0x5C)
+        movz_x5_base, # 0x6C: movz x5, #0x5000, lsl #16 (0x50000000)
         0xD5033F9F,   # 0x70: dsb sy
-        0xD5033FDF,   # 0x74: isb
-        0xD61F00A0,   # 0x78: br x5
-        0x14000000,   # 0x7C: b .
+        0xD508751F,   # 0x74: ic iallu
+        0xD5033FDF,   # 0x78: isb
+        0xD61F00A0,   # 0x7C: br x5
     ]
     for insn in code:
         shim += struct.pack("<I", insn)
@@ -119,13 +125,14 @@ def main() -> int:
     assert len(fd_bytes) == FD_SIZE, f"Expected FD_SIZE={hex(FD_SIZE)}, got {hex(len(fd_bytes))}"
 
     shim = build_bootshim()
-    kernel_gz = gzip.compress(shim + fd_bytes, compresslevel=9)
-    ramdisk = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    kernel_gz = gzip.compress(shim + fd_bytes, compresslevel=6)
+    ramdisk_v0 = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 
     v4_path = out_dir / f"{prefix}-boot-v4.img"
     v0_path = out_dir / f"{prefix}-boot-v0.img"
-    v4_path.write_bytes(pack_boot_v4(kernel_gz, ramdisk))
-    v0_path.write_bytes(pack_boot_v0(kernel_gz, ramdisk))
+    # Header v4 matches linux-mediatek/edk2-mtk emeraldPkg (ramdisk_size = 0, os_version = 0)
+    v4_path.write_bytes(pack_boot_v4(kernel_gz, b""))
+    v0_path.write_bytes(pack_boot_v0(kernel_gz, ramdisk_v0))
     print(f"Wrote {v4_path} ({v4_path.stat().st_size} B) and {v0_path} ({v0_path.stat().st_size} B)")
     return 0
 

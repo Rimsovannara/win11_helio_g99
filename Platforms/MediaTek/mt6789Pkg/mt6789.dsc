@@ -28,10 +28,19 @@
   gArmTokenSpaceGuid.PcdSystemMemoryBase|0x40000000
 
   #
-  # UEFI Stack (disjoint from LK load window 0x40000000..0x40280000)
+  # UEFI Stack (at 0x50200000, clear of LK / kernel / DTB / BL31 0x40000000..0x48400000)
   #
-  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0x42200000
+  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0x50200000
   gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x40000
+
+  #
+  # MT6789 ARM Generic Timer (13 MHz CNTFRQ + GICv3 PPIs — verified on MT6789 hardware)
+  #
+  gArmTokenSpaceGuid.PcdArmArchTimerFreqInHz|13000000
+  gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum|29
+  gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|30
+  gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|27
+  gArmTokenSpaceGuid.PcdArmArchTimerHypIntrNum|26
 
   #
   # SMBIOS (Universal MT6789)
@@ -50,9 +59,9 @@
   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32
 
   #
-  # Boot Manager Timeout (give user time to enter menu / shell / Windows)
+  # Boot Manager Timeout = 0 (MT6789 timer IRQ workaround — matches edk2-mtk MT6789Pkg)
   #
-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|5
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|0
 
 [LibraryClasses]
   #

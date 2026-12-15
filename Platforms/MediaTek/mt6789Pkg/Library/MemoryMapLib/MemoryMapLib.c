@@ -21,9 +21,9 @@ gMemoryDescriptor[] = {
 
   // DDR Regions (Universal MT6789 SoC Map — total RAM auto-sized via EMI in RamManagerLib;
   // "Display Reserved" is dynamically patched below from live disp_ovl0 before MMU init!)
-  {"UEFI FD",            0x42000000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
-  {"UEFI Stack",         0x42200000, 0x00040000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
-  {"DXE Heap",           0x42280000, 0x03C00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
+  {"UEFI FD",            0x50000000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+  {"UEFI Stack",         0x50200000, 0x00040000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+  {"DXE Heap",           0x50280000, 0x03C00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"BL31",               0x48200000, 0x00200000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"TrustZone Mem",      0x70000000, 0x06000000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"TZ GZ MCUPM Rsvd",   0x7D000000, 0x03000000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK},
@@ -88,6 +88,13 @@ ProbeOvlFrameBufferEarly (
 
     if (Width < 320 || Height < 320 || Addr < 0x40000000ULL) {
       continue;
+    }
+
+    // Disable OVL per-pixel alpha blending (BIT8) & constant-color (BIT28) so 0x00RRGGBB
+    // pixels written by EDK2 GraphicsConsole/FrameBufferBltLib render 100% opaque (edk2-mtk #6)
+    UINT32 NewCtrl = (Ctrl & ~(BIT28 | BIT8 | 0xFFu)) | 0xFFu;
+    if (NewCtrl != Ctrl) {
+      MmioWrite32 (OvlBase + OVL_L_CON_OFF + Off, NewCtrl);
     }
 
     UINT32 Fmt = (Ctrl >> 12) & 0xFu;

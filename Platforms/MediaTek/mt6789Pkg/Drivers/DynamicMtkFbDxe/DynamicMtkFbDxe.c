@@ -217,9 +217,11 @@ ProbeOvlBlock (
       continue;
     }
 
-    // Clear constant-color mode if LK left the layer blanked
-    if ((Ctrl & OVL_LAYER_CONSTANT_COLOR) != 0) {
-      MmioWrite32 (OvlBase + OVL_LAYER_CONTROL + Offset, Ctrl & ~OVL_LAYER_CONSTANT_COLOR);
+    // Clear constant-color (BIT28) and per-pixel alpha blending (BIT8), force full opacity (0xFF)
+    // so EDK2 FrameBufferBltLib pixels with alpha=0x00 render visibly instead of black (edk2-mtk #6)
+    UINT32 CleanCtrl = (Ctrl & ~(OVL_LAYER_CONSTANT_COLOR | BIT8 | 0xFFu)) | 0xFFu;
+    if (CleanCtrl != Ctrl) {
+      MmioWrite32 (OvlBase + OVL_LAYER_CONTROL + Offset, CleanCtrl);
     }
 
     UINT32 Format = (Ctrl & OVL_FORMAT_MASK) >> OVL_FORMAT_SHIFT;
