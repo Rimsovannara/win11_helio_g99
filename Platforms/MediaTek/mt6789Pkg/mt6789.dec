@@ -1,0 +1,5 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = mt6789Pkg
+  PACKAGE_GUID                   = A71B42E1-6789-4F0A-9C3E-11D84E5A6789
+  PACKAGE_VERSION                = 1.0

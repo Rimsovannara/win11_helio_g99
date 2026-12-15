@@ -1,0 +1,7 @@
+Build/
+out/
+*.aml
+*.img
+*.fd
+_verify/
+__pycache__/

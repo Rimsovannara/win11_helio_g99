@@ -1,0 +1,106 @@
+name: Build Universal MT6789 UEFI (Windows 11 ARM64)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag (e.g. uefi-r1)"
+        required: false
+        default: "uefi-r1"
+
+permissions:
+  contents: write
+
+env:
+  CI_BUILD: true
+
+jobs:
+  build-uefi:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout win11_helio_g99 overlay
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Install ACPI compiler (acpica-tools) and build helpers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acpica-tools zip
+
+      - name: Clone Project-Silicium/Mu-Silicium
+        run: |
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/Project-Silicium/Mu-Silicium.git Mu-Silicium
+
+      - name: Apply Universal MT6789 Platform Overlay
+        run: |
+          cp -r overlay/Platforms/MediaTek/mt6789Pkg Mu-Silicium/Platforms/MediaTek/
+          cp overlay/Resources/Configs/mt6789.toml Mu-Silicium/Resources/Configs/
+
+      - name: Compile & Verify Universal MT6789 ACPI Tables
+        run: |
+          python3 overlay/Scripts/build_mt6789_acpi.py Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables
+          ls -la Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables/*.aml
+          head -n 60 Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables/_verify/APIC.dsl
+          head -n 40 Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables/_verify/FACP.dsl
+          rm -rf Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables/_verify
+
+      - name: Setup Project Mu Environment
+        working-directory: Mu-Silicium
+        run: |
+          bash ./setup_env.sh -p apt
+
+      - name: Build Universal MT6789 UEFI (RELEASE)
+        working-directory: Mu-Silicium
+        run: |
+          python3 ./build_uefi.py -d mt6789 -r RELEASE
+
+      - name: Package Universal Boot Images (Header v4 & Header v2) + ACPI Bundle
+        run: |
+          mkdir -p out
+          cp Mu-Silicium/Mu-mt6789.img out/UEFI-MT6789-Universal-boot-v4.img
+
+          # Also package Header v2 boot image for older Android 11/12 MT6789 bootloaders
+          python3 Mu-Silicium/Resources/Scripts/mkbootimg.py \
+            --kernel Mu-Silicium/Build/mt6789Pkg/mt6789-kernel \
+            --ramdisk Mu-Silicium/Resources/ramdisk \
+            --header_version 2 \
+            --base 0x40000000 \
+            --kernel_offset 0x00080000 \
+            --ramdisk_offset 0x04000000 \
+            --tags_offset 0x00000100 \
+            --pagesize 2048 \
+            -o out/UEFI-MT6789-Universal-boot-v2.img
+
+          cp Mu-Silicium/Build/mt6789Pkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd out/UEFI-MT6789-Universal.fd
+          (cd Mu-Silicium/Platforms/MediaTek/mt6789Pkg/AcpiTables && zip -r "$GITHUB_WORKSPACE/out/MT6789-ACPI-Tables.zip" *.aml DSDT.asl)
+
+          cd out
+          sha256sum UEFI-MT6789-Universal-boot-v4.img UEFI-MT6789-Universal-boot-v2.img UEFI-MT6789-Universal.fd MT6789-ACPI-Tables.zip > SHA256SUMS.txt
+          ls -lh
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt6789-universal-uefi
+          path: out/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag || 'uefi-r1' }}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" out/* \
+            --title "Universal Windows 11 ARM64 UEFI — MediaTek Helio G99 (MT6789) ${TAG}" \
+            --notes "## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
+
+          One single UEFI binary for **all MediaTek Helio G99 (`MT6789`) devices** — zero hardcoded panel resolution, framebuffer address, or RAM size.
+
+          ### Highlights
+          - **Dynamic OVL0 Display Driver (`DynamicMtkFbDxe`)**: Reads live framebuffer address, resolution, stride, and BGR/RGB format directly from `disp_ovl0` (`0x14005000`) / `disp_ovl0_2l` (`0x14006000`) and reserves it as `EfiReservedMemoryType` before RAM mapping.
+          - **Dynamic RAM Detection (`RamManagerLib`)**: Auto-detects 4 / 6 / 8 / 12 GB LPDDR4X directly from MT6789 EMI (`0x10219000`).
+          - **Windows 11 ARM64 ACPI 6.3 Tables**: 8-core DynamIQ MADT (`0x0000..0x0700`, GICv3 `0x0C000000`/`0x0C040000`), HW-Reduced PSCI FADT, 13 MHz GTDT (`29/30/27/26`), DBG2 (`UART0`), and DSDT with **`ACPI\\SANI0062`** (exact `_CRS` for `mt6789-mali-winarm64` WDDM 2.9 + Direct3D 11 + Vulkan 1.3), `UFS0`, `MSD0`, `MSD1`, `USB0`, `UAR0`.
+          - **Safe Non-Destructive Testing**: Boot directly from RAM via `fastboot boot UEFI-MT6789-Universal-boot-v4.img` (or `v2` for Android 11/12 bootloaders) without touching Android partitions."
