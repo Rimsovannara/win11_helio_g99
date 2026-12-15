@@ -73,6 +73,11 @@
   #
   KeypadDeviceLib|mt6789Pkg/Library/KeypadDeviceLib/KeypadDeviceLib.inf
 
+  #
+  # UFS / SCSI Libraries
+  #
+  UefiScsiLib|MdePkg/Library/UefiScsiLib/UefiScsiLib.inf
+
 [Components]
   #
   # Universal Dynamic OVL0 Display Driver
