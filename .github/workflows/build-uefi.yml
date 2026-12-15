@@ -36,8 +36,10 @@ jobs:
 
       - name: Apply Universal MT6789 Platform Overlay
         run: |
+          mkdir -p Mu-Silicium/Platforms/MediaTek
           cp -r overlay/Platforms/MediaTek/mt6789Pkg Mu-Silicium/Platforms/MediaTek/
           cp overlay/Resources/Configs/mt6789.toml Mu-Silicium/Resources/Configs/
+          ls -la Mu-Silicium/Platforms/MediaTek/mt6789Pkg/
 
       - name: Compile & Verify Universal MT6789 ACPI Tables
         run: |
