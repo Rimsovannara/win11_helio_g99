@@ -23,6 +23,7 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/UfsHostController.h>
+#include <Protocol/UfsHostControllerPlatform.h>
 
 #define MT6789_UFSHCI_BASE    0x11270000ULL
 #define MT6789_UFSHCI_SIZE    0x3000ULL
@@ -325,6 +326,15 @@ STATIC EDKII_UFS_HOST_CONTROLLER_PROTOCOL  mMtkUfsHcProtocol = {
   MtkUfsHcMmioWrite
 };
 
+STATIC EDKII_UFS_HC_PLATFORM_PROTOCOL  mMtkUfsHcPlatformProtocol = {
+  EDKII_UFS_HC_PLATFORM_PROTOCOL_VERSION,
+  NULL,
+  NULL,
+  EdkiiUfsCardRefClkFreq26Mhz,
+  TRUE,
+  TRUE
+};
+
 EFI_STATUS
 EFIAPI
 MtkUfsHostControllerDxeEntry (
@@ -354,10 +364,26 @@ MtkUfsHostControllerDxeEntry (
     Hce
   ));
 
-  // On eMMC-only MT6789 devices, UFSHCI is unpowered or returns 0/0xFFFFFFFF.
-  if ((Cap == 0u) || (Cap == 0xFFFFFFFFu) || (Ver == 0u) || (Ver == 0xFFFFFFFFu)) {
-    DEBUG ((DEBUG_WARN, "MtkUfsHcDxe: UFSHCI not active (eMMC device?), skipping UFS.\n"));
+  // Require LK to have already enabled UFSHCI (HCE.HCE=1) and brought the link up (HCS.DP=1).
+  // On eMMC-only MT6789 devices, UFSHCI is unpowered or HCE/DP=0, so we exit cleanly.
+  if ((Cap == 0u) || (Cap == 0xFFFFFFFFu) || (Ver == 0u) || (Ver == 0xFFFFFFFFu) ||
+      ((Hce & BIT0) == 0u) || ((Hcs & BIT0) == 0u))
+  {
+    DEBUG ((DEBUG_WARN, "MtkUfsHcDxe: UFSHCI link not active (eMMC device?), skipping UFS.\n"));
     return EFI_UNSUPPORTED;
+  }
+
+  // Install EDKII_UFS_HC_PLATFORM_PROTOCOL v3 (SkipHceReenable + SkipLinkStartup) FIRST
+  // so UfsPassThruDxe preserves LK's live MT6789 M-PHY HS-G3 link instead of resetting HCE=0!
+  Status = gBS->InstallProtocolInterface (
+                  &ImageHandle,
+                  &gEdkiiUfsHcPlatformProtocolGuid,
+                  EFI_NATIVE_INTERFACE,
+                  &mMtkUfsHcPlatformProtocol
+                  );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "MtkUfsHcDxe: Install UfsHcPlatformProtocol failed: %r\n", Status));
+    return Status;
   }
 
   Handle = NULL;
@@ -374,6 +400,6 @@ MtkUfsHostControllerDxeEntry (
     return Status;
   }
 
-  DEBUG ((DEBUG_INFO, "MtkUfsHcDxe: Installed EDKII_UFS_HOST_CONTROLLER_PROTOCOL cleanly.\n"));
+  DEBUG ((DEBUG_INFO, "MtkUfsHcDxe: Installed UFS HC + Platform v3 (SkipHce/SkipLink) cleanly.\n"));
   return EFI_SUCCESS;
 }
