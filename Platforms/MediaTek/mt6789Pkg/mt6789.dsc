@@ -34,9 +34,8 @@
   gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x40000
 
   #
-  # MT6789 ARM Generic Timer (13 MHz CNTFRQ + GICv3 PPIs — verified on MT6789 hardware)
+  # MT6789 ARM Generic Timer GICv3 PPIs (CNTFRQ_EL0 is read dynamically in Mu_Basecore)
   #
-  gArmTokenSpaceGuid.PcdArmArchTimerFreqInHz|13000000
   gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum|29
   gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|30
   gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|27
