@@ -1,0 +1,341 @@
+/** @file
+  Universal MediaTek Helio G99 (MT6789) UFS 2.2 Host Controller DXE Driver.
+
+  Implements EDKII_UFS_HOST_CONTROLLER_PROTOCOL on the MT6789 UFSHCI 2.1
+  controller (0x11270000, size 0x3000) so EDK2's standard UfsPassThruDxe,
+  ScsiBusDxe, and ScsiDiskDxe enumerate internal UFS LUNs & GPT partitions
+  universally across all UFS-equipped MT6789 devices. On eMMC-only MT6789
+  devices where UFSHCI is absent/unpowered, exits cleanly with EFI_UNSUPPORTED
+  so MsdcDxe handles eMMC/microSD without interference.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <Uefi.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/DebugLib.h>
+#include <Library/DevicePathLib.h>
+#include <Library/DmaLib.h>
+#include <Library/IoLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Protocol/DevicePath.h>
+#include <Protocol/UfsHostController.h>
+
+#define MT6789_UFSHCI_BASE    0x11270000ULL
+#define MT6789_UFSHCI_SIZE    0x3000ULL
+#define UFSHCI_REG_CAP        0x00u
+#define UFSHCI_REG_VER        0x08u
+#define UFSHCI_REG_HCS        0x30u
+#define UFSHCI_REG_HCE        0x34u
+
+#pragma pack(1)
+typedef struct {
+  VENDOR_DEVICE_PATH          Vendor;
+  EFI_DEVICE_PATH_PROTOCOL    End;
+} MTK_UFS_DEVICE_PATH;
+#pragma pack()
+
+STATIC MTK_UFS_DEVICE_PATH  mMtkUfsDevicePath = {
+  {
+    {
+      HARDWARE_DEVICE_PATH,
+      HW_VENDOR_DP,
+      {
+        (UINT8)(sizeof (VENDOR_DEVICE_PATH)),
+        (UINT8)((sizeof (VENDOR_DEVICE_PATH)) >> 8)
+      }
+    },
+    // Unique Vendor GUID for MT6789 UFSHCI (0x11270000)
+    { 0x67891127, 0x5546, 0x5348, { 0x43, 0x49, 0x4D, 0x54, 0x36, 0x37, 0x38, 0x39 } }
+  },
+  {
+    END_DEVICE_PATH_TYPE,
+    END_ENTIRE_DEVICE_PATH_SUBTYPE,
+    {
+      (UINT8)(END_DEVICE_PATH_LENGTH),
+      (UINT8)((END_DEVICE_PATH_LENGTH) >> 8)
+    }
+  }
+};
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcGetMmioBar (
+  IN  EDKII_UFS_HOST_CONTROLLER_PROTOCOL  *This,
+  OUT UINTN                               *MmioBar
+  )
+{
+  if ((This == NULL) || (MmioBar == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *MmioBar = (UINTN)MT6789_UFSHCI_BASE;
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcAllocateBuffer (
+  IN  EDKII_UFS_HOST_CONTROLLER_PROTOCOL  *This,
+  IN  EFI_ALLOCATE_TYPE                   Type,
+  IN  EFI_MEMORY_TYPE                     MemoryType,
+  IN  UINTN                               Pages,
+  OUT VOID                                **HostAddress,
+  IN  UINT64                              Attributes
+  )
+{
+  if ((This == NULL) || (HostAddress == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((Attributes & ~(EFI_PCI_ATTRIBUTE_MEMORY_WRITE_COMBINE | EFI_PCI_ATTRIBUTE_MEMORY_CACHED)) != 0) {
+    return EFI_UNSUPPORTED;
+  }
+
+  return DmaAllocateBuffer (MemoryType, Pages, HostAddress);
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcFreeBuffer (
+  IN  EDKII_UFS_HOST_CONTROLLER_PROTOCOL  *This,
+  IN  UINTN                               Pages,
+  IN  VOID                                *HostAddress
+  )
+{
+  if ((This == NULL) || (HostAddress == NULL)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return DmaFreeBuffer (Pages, HostAddress);
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcMap (
+  IN     EDKII_UFS_HOST_CONTROLLER_PROTOCOL   *This,
+  IN     EDKII_UFS_HOST_CONTROLLER_OPERATION  Operation,
+  IN     VOID                                 *HostAddress,
+  IN OUT UINTN                                *NumberOfBytes,
+  OUT    EFI_PHYSICAL_ADDRESS                 *DeviceAddress,
+  OUT    VOID                                 **Mapping
+  )
+{
+  DMA_MAP_OPERATION  DmaOp;
+
+  if ((This == NULL) || (HostAddress == NULL) || (NumberOfBytes == NULL) ||
+      (DeviceAddress == NULL) || (Mapping == NULL))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  switch (Operation) {
+    case EdkiiUfsHcOperationBusMasterRead:
+      DmaOp = MapOperationBusMasterRead;
+      break;
+    case EdkiiUfsHcOperationBusMasterWrite:
+      DmaOp = MapOperationBusMasterWrite;
+      break;
+    case EdkiiUfsHcOperationBusMasterCommonBuffer:
+      DmaOp = MapOperationBusMasterCommonBuffer;
+      break;
+    default:
+      return EFI_INVALID_PARAMETER;
+  }
+
+  return DmaMap (DmaOp, HostAddress, NumberOfBytes, DeviceAddress, Mapping);
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcUnmap (
+  IN  EDKII_UFS_HOST_CONTROLLER_PROTOCOL  *This,
+  IN  VOID                                *Mapping
+  )
+{
+  if (This == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  return DmaUnmap (Mapping);
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcFlush (
+  IN  EDKII_UFS_HOST_CONTROLLER_PROTOCOL  *This
+  )
+{
+  if (This == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  MemoryFence ();
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcMmioRead (
+  IN     EDKII_UFS_HOST_CONTROLLER_PROTOCOL        *This,
+  IN     EDKII_UFS_HOST_CONTROLLER_PROTOCOL_WIDTH  Width,
+  IN     UINT64                                    Offset,
+  IN     UINTN                                     Count,
+  IN OUT VOID                                      *Buffer
+  )
+{
+  UINTN   Index;
+  UINTN   Stride;
+  UINT64  Addr;
+
+  if ((This == NULL) || (Buffer == NULL) || (Width >= EfiUfsHcWidthMaximum)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Stride = (UINTN)1u << (UINTN)Width;
+  if ((Offset >= MT6789_UFSHCI_SIZE) || ((UINT64)Count * Stride > MT6789_UFSHCI_SIZE - Offset)) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Addr = MT6789_UFSHCI_BASE + Offset;
+  for (Index = 0; Index < Count; Index++) {
+    switch (Width) {
+      case EfiUfsHcWidthUint8:
+        ((UINT8 *)Buffer)[Index] = MmioRead8 ((UINTN)(Addr + Index));
+        break;
+      case EfiUfsHcWidthUint16:
+        ((UINT16 *)Buffer)[Index] = MmioRead16 ((UINTN)(Addr + Index * 2u));
+        break;
+      case EfiUfsHcWidthUint32:
+        ((UINT32 *)Buffer)[Index] = MmioRead32 ((UINTN)(Addr + Index * 4u));
+        break;
+      case EfiUfsHcWidthUint64:
+        ((UINT64 *)Buffer)[Index] = MmioRead64 ((UINTN)(Addr + Index * 8u));
+        break;
+      default:
+        return EFI_INVALID_PARAMETER;
+    }
+  }
+
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+MtkUfsHcMmioWrite (
+  IN     EDKII_UFS_HOST_CONTROLLER_PROTOCOL        *This,
+  IN     EDKII_UFS_HOST_CONTROLLER_PROTOCOL_WIDTH  Width,
+  IN     UINT64                                    Offset,
+  IN     UINTN                                     Count,
+  IN OUT VOID                                      *Buffer
+  )
+{
+  UINTN   Index;
+  UINTN   Stride;
+  UINT64  Addr;
+
+  if ((This == NULL) || (Buffer == NULL) || (Width >= EfiUfsHcWidthMaximum)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Stride = (UINTN)1u << (UINTN)Width;
+  if ((Offset >= MT6789_UFSHCI_SIZE) || ((UINT64)Count * Stride > MT6789_UFSHCI_SIZE - Offset)) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Addr = MT6789_UFSHCI_BASE + Offset;
+  for (Index = 0; Index < Count; Index++) {
+    switch (Width) {
+      case EfiUfsHcWidthUint8:
+        MmioWrite8 ((UINTN)(Addr + Index), ((UINT8 *)Buffer)[Index]);
+        break;
+      case EfiUfsHcWidthUint16:
+        MmioWrite16 ((UINTN)(Addr + Index * 2u), ((UINT16 *)Buffer)[Index]);
+        break;
+      case EfiUfsHcWidthUint32:
+        MmioWrite32 ((UINTN)(Addr + Index * 4u), ((UINT32 *)Buffer)[Index]);
+        break;
+      case EfiUfsHcWidthUint64:
+        MmioWrite64 ((UINTN)(Addr + Index * 8u), ((UINT64 *)Buffer)[Index]);
+        break;
+      default:
+        return EFI_INVALID_PARAMETER;
+    }
+  }
+
+  return EFI_SUCCESS;
+}
+
+STATIC EDKII_UFS_HOST_CONTROLLER_PROTOCOL  mMtkUfsHcProtocol = {
+  MtkUfsHcGetMmioBar,
+  MtkUfsHcAllocateBuffer,
+  MtkUfsHcFreeBuffer,
+  MtkUfsHcMap,
+  MtkUfsHcUnmap,
+  MtkUfsHcFlush,
+  MtkUfsHcMmioRead,
+  MtkUfsHcMmioWrite
+};
+
+EFI_STATUS
+EFIAPI
+MtkUfsHostControllerDxeEntry (
+  IN EFI_HANDLE        ImageHandle,
+  IN EFI_SYSTEM_TABLE  *SystemTable
+  )
+{
+  UINT32      Cap;
+  UINT32      Ver;
+  UINT32      Hcs;
+  UINT32      Hce;
+  EFI_HANDLE  Handle;
+  EFI_STATUS  Status;
+
+  Cap = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_CAP));
+  Ver = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_VER));
+  Hcs = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCS));
+  Hce = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCE));
+
+  DEBUG ((
+    DEBUG_INFO,
+    "MtkUfsHcDxe: UFSHCI@0x%lx CAP=0x%08x VER=0x%08x HCS=0x%08x HCE=0x%08x\n",
+    MT6789_UFSHCI_BASE,
+    Cap,
+    Ver,
+    Hcs,
+    Hce
+  ));
+
+  // On eMMC-only MT6789 devices, UFSHCI is unpowered or returns 0/0xFFFFFFFF.
+  if ((Cap == 0u) || (Cap == 0xFFFFFFFFu) || (Ver == 0u) || (Ver == 0xFFFFFFFFu)) {
+    DEBUG ((DEBUG_WARN, "MtkUfsHcDxe: UFSHCI not active (eMMC device?), skipping UFS.\n"));
+    return EFI_UNSUPPORTED;
+  }
+
+  Handle = NULL;
+  Status = gBS->InstallMultipleProtocolInterfaces (
+                  &Handle,
+                  &gEfiDevicePathProtocolGuid,
+                  &mMtkUfsDevicePath,
+                  &gEdkiiUfsHostControllerProtocolGuid,
+                  &mMtkUfsHcProtocol,
+                  NULL
+                  );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "MtkUfsHcDxe: InstallMultipleProtocolInterfaces failed: %r\n", Status));
+    return Status;
+  }
+
+  DEBUG ((DEBUG_INFO, "MtkUfsHcDxe: Installed EDKII_UFS_HOST_CONTROLLER_PROTOCOL cleanly.\n"));
+  return EFI_SUCCESS;
+}

@@ -1,0 +1,39 @@
+## @file
+#  Universal MediaTek Helio G99 (MT6789) UFS 2.2 Host Controller DXE Driver
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = MtkUfsHostControllerDxe
+  FILE_GUID                      = 6789A1F0-5546-5348-8C49-4D5436373839
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = MtkUfsHostControllerDxeEntry
+
+[Sources]
+  MtkUfsHostControllerDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  DmaLib
+  IoLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiDevicePathProtocolGuid              ## PRODUCES
+  gEdkiiUfsHostControllerProtocolGuid     ## PRODUCES
+
+[Depex]
+  TRUE
