@@ -142,7 +142,8 @@ DynamicFbGopBlt (
         This->Mode->Info->PixelInformation.RedMask == 0x0000F800) {
       StrideBytes = This->Mode->Info->PixelsPerScanLine * 2;
     } else if (This->Mode->Info->PixelFormat == PixelBitMask &&
-               This->Mode->Info->PixelInformation.RedMask == 0x00FF0000) {
+               (This->Mode->Info->PixelInformation.RedMask == 0x00FF0000 ||
+                This->Mode->Info->PixelInformation.BlueMask == 0x00FF0000)) {
       StrideBytes = This->Mode->Info->PixelsPerScanLine * 3;
     }
     UINTN DirtyOffset = DestinationY * StrideBytes;
@@ -295,7 +296,7 @@ MapAndReserveFrameBuffer (
   Status = ArmSetMemoryAttributes (
              MapBase,
              MapLen,
-             ARM_MEMORY_REGION_ATTRIBUTE_WRITE_THROUGH,
+             EFI_MEMORY_WT,
              0
              );
   if (EFI_ERROR (Status)) {

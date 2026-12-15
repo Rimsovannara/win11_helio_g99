@@ -28,9 +28,9 @@
   gArmTokenSpaceGuid.PcdSystemMemoryBase|0x40000000
 
   #
-  # UEFI Stack
+  # UEFI Stack (disjoint from LK load window 0x40000000..0x40280000)
   #
-  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0x40200000
+  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0x42200000
   gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x40000
 
   #
