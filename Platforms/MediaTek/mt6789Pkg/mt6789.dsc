@@ -86,12 +86,9 @@
 
   #
   # Universal MT6789 UFS 2.2 Host Controller + Standard EDK2 UFS/SCSI Stack
-  # (NonCoherentDmaLib ensures ARM64 DC CVAC/CIVAC coherency for UFSHCI DMA)
+  # (Explicit ARM64 CacheMaintenanceLib coherency for UFSHCI DMA)
   #
-  mt6789Pkg/Drivers/MtkUfsHostControllerDxe/MtkUfsHostControllerDxe.inf {
-    <LibraryClasses>
-      DmaLib|EmbeddedPkg/Library/NonCoherentDmaLib/NonCoherentDmaLib.inf
-  }
+  mt6789Pkg/Drivers/MtkUfsHostControllerDxe/MtkUfsHostControllerDxe.inf
   MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
   MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
   MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf

@@ -23,9 +23,9 @@
 [LibraryClasses]
   BaseLib
   BaseMemoryLib
+  CacheMaintenanceLib
   DebugLib
   DevicePathLib
-  DmaLib
   IoLib
   MemoryAllocationLib
   UefiBootServicesTableLib

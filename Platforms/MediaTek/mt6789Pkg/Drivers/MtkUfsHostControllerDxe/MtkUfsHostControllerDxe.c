@@ -14,13 +14,14 @@
 #include <Uefi.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
+#include <Library/CacheMaintenanceLib.h>
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
-#include <Library/DmaLib.h>
 #include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/DevicePath.h>
+#include <Protocol/PciIo.h>
 #include <Protocol/UfsHostController.h>
 
 #define MT6789_UFSHCI_BASE    0x11270000ULL
@@ -76,6 +77,12 @@ MtkUfsHcGetMmioBar (
   return EFI_SUCCESS;
 }
 
+typedef struct {
+  EDKII_UFS_HOST_CONTROLLER_OPERATION  Operation;
+  VOID                                 *HostAddress;
+  UINTN                                NumberOfBytes;
+} MTK_UFS_MAP_INFO;
+
 STATIC
 EFI_STATUS
 EFIAPI
@@ -88,6 +95,9 @@ MtkUfsHcAllocateBuffer (
   IN  UINT64                              Attributes
   )
 {
+  EFI_PHYSICAL_ADDRESS  Addr;
+  EFI_STATUS            Status;
+
   if ((This == NULL) || (HostAddress == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
@@ -96,7 +106,15 @@ MtkUfsHcAllocateBuffer (
     return EFI_UNSUPPORTED;
   }
 
-  return DmaAllocateBuffer (MemoryType, Pages, HostAddress);
+  Status = gBS->AllocatePages (AllocateAnyPages, MemoryType, Pages, &Addr);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *HostAddress = (VOID *)(UINTN)Addr;
+  ZeroMem (*HostAddress, EFI_PAGES_TO_SIZE (Pages));
+  WriteBackInvalidateDataCacheRange (*HostAddress, EFI_PAGES_TO_SIZE (Pages));
+  return EFI_SUCCESS;
 }
 
 STATIC
@@ -112,7 +130,7 @@ MtkUfsHcFreeBuffer (
     return EFI_INVALID_PARAMETER;
   }
 
-  return DmaFreeBuffer (Pages, HostAddress);
+  return gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress, Pages);
 }
 
 STATIC
@@ -127,7 +145,7 @@ MtkUfsHcMap (
   OUT    VOID                                 **Mapping
   )
 {
-  DMA_MAP_OPERATION  DmaOp;
+  MTK_UFS_MAP_INFO  *MapInfo;
 
   if ((This == NULL) || (HostAddress == NULL) || (NumberOfBytes == NULL) ||
       (DeviceAddress == NULL) || (Mapping == NULL))
@@ -135,21 +153,29 @@ MtkUfsHcMap (
     return EFI_INVALID_PARAMETER;
   }
 
-  switch (Operation) {
-    case EdkiiUfsHcOperationBusMasterRead:
-      DmaOp = MapOperationBusMasterRead;
-      break;
-    case EdkiiUfsHcOperationBusMasterWrite:
-      DmaOp = MapOperationBusMasterWrite;
-      break;
-    case EdkiiUfsHcOperationBusMasterCommonBuffer:
-      DmaOp = MapOperationBusMasterCommonBuffer;
-      break;
-    default:
-      return EFI_INVALID_PARAMETER;
+  MapInfo = AllocatePool (sizeof (MTK_UFS_MAP_INFO));
+  if (MapInfo == NULL) {
+    return EFI_OUT_OF_RESOURCES;
   }
 
-  return DmaMap (DmaOp, HostAddress, NumberOfBytes, DeviceAddress, Mapping);
+  MapInfo->Operation     = Operation;
+  MapInfo->HostAddress   = HostAddress;
+  MapInfo->NumberOfBytes = *NumberOfBytes;
+
+  if (Operation == EdkiiUfsHcOperationBusMasterRead) {
+    WriteBackDataCacheRange (HostAddress, *NumberOfBytes);
+  } else if ((Operation == EdkiiUfsHcOperationBusMasterWrite) ||
+             (Operation == EdkiiUfsHcOperationBusMasterCommonBuffer))
+  {
+    WriteBackInvalidateDataCacheRange (HostAddress, *NumberOfBytes);
+  } else {
+    FreePool (MapInfo);
+    return EFI_INVALID_PARAMETER;
+  }
+
+  *DeviceAddress = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
+  *Mapping       = MapInfo;
+  return EFI_SUCCESS;
 }
 
 STATIC
@@ -160,11 +186,23 @@ MtkUfsHcUnmap (
   IN  VOID                                *Mapping
   )
 {
+  MTK_UFS_MAP_INFO  *MapInfo;
+
   if (This == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  return DmaUnmap (Mapping);
+  if (Mapping != NULL) {
+    MapInfo = (MTK_UFS_MAP_INFO *)Mapping;
+    if ((MapInfo->Operation == EdkiiUfsHcOperationBusMasterWrite) ||
+        (MapInfo->Operation == EdkiiUfsHcOperationBusMasterCommonBuffer))
+    {
+      InvalidateDataCacheRange (MapInfo->HostAddress, MapInfo->NumberOfBytes);
+    }
+    FreePool (MapInfo);
+  }
+
+  return EFI_SUCCESS;
 }
 
 STATIC
