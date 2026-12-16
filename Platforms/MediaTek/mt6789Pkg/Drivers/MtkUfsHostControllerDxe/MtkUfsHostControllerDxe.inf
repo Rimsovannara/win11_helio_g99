@@ -33,10 +33,9 @@
   UefiDriverEntryPoint
 
 [Protocols]
-  gEfiGraphicsOutputProtocolGuid          ## CONSUMES
   gEfiDevicePathProtocolGuid              ## PRODUCES
   gEdkiiUfsHostControllerProtocolGuid     ## PRODUCES
   gEdkiiUfsHcPlatformProtocolGuid         ## PRODUCES
 
 [Depex]
-  gEfiGraphicsOutputProtocolGuid
+  TRUE

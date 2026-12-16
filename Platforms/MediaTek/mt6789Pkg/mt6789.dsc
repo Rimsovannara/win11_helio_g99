@@ -69,6 +69,11 @@
   MemoryMapLib|mt6789Pkg/Library/MemoryMapLib/MemoryMapLib.inf
 
   #
+  # Boot Manager (auto-open Project Mu UEFI Menu when no OS is installed yet)
+  #
+  DeviceBootManagerLib|mt6789Pkg/Library/DeviceBootManagerLib/DeviceBootManagerLib.inf
+
+  #
   # Input Libraries
   #
   KeypadDeviceLib|mt6789Pkg/Library/KeypadDeviceLib/KeypadDeviceLib.inf
