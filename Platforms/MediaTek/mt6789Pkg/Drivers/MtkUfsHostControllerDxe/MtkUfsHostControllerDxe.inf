@@ -28,6 +28,7 @@
   DevicePathLib
   IoLib
   MemoryAllocationLib
+  TimerLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
 

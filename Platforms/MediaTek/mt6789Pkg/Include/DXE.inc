@@ -38,8 +38,10 @@
   INF MdeModulePkg/Bus/Sd/EmmcDxe/EmmcDxe.inf
   INF MdeModulePkg/Bus/Sd/SdDxe/SdDxe.inf
 
-  # Note: MT6789 LK clock-gates UFSHCI (0x11270000) in INFRACFG_AO before kernel handoff;
-  # MtkUfsHostControllerDxe is kept in-tree pending INFRACFG_AO UFS clock-ungate bring-up.
+  INF mt6789Pkg/Drivers/MtkUfsHostControllerDxe/MtkUfsHostControllerDxe.inf
+  INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
 
   INF SiliciumPkg/Drivers/KeypadDeviceDxe/KeypadDeviceDxe.inf
   INF SiliciumPkg/Drivers/KeypadDxe/KeypadDxe.inf

@@ -19,11 +19,28 @@
 #include <Library/DevicePathLib.h>
 #include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/TimerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/UfsHostController.h>
 #include <Protocol/UfsHostControllerPlatform.h>
+
+// Verified directly from MediaTek MT6789 clk-mt6789.ko & clk-mt6789-bus.ko:
+// TOPCKGEN (0x10000000) CLK_CFG_9 (0xD0 / CLR 0xD8 / UPD1 0x08):
+//   aes_ufsfde_sel: gate=BIT23, upd=BIT19; ufs_sel: gate=BIT31, upd=BIT20
+#define MT6789_TOPCKGEN_BASE         0x10000000ULL
+#define TOPCKGEN_CLK_CFG_UPDATE1     0x008u
+#define TOPCKGEN_CLK_CFG_9_CLR       0x0D8u
+#define TOPCKGEN_UFS_GATE_MASK       (BIT23 | BIT31)
+#define TOPCKGEN_UFS_UPD_MASK        (BIT19 | BIT20)
+
+// INFRACFG_AO (0x10001000) MODULE_SW_CG_2 (CLR 0x0A8 / STA 0x0AC):
+//   BIT11=unipro_sysclk, BIT12=unipro_tick, BIT13=u_bclk, BIT28=ifrao_ufs, BIT29=ifrao_u_aes
+#define MT6789_INFRACFG_AO_BASE      0x10001000ULL
+#define INFRACFG_AO_CG2_CLR          0x0A8u
+#define INFRACFG_AO_CG2_STA          0x0ACu
+#define INFRACFG_AO_UFS_CG_MASK      (BIT11 | BIT12 | BIT13 | BIT28 | BIT29)
 
 #define MT6789_UFSHCI_BASE    0x11270000ULL
 #define MT6789_UFSHCI_SIZE    0x3000ULL
@@ -357,6 +374,21 @@ MtkUfsHostControllerDxeEntry (
   UINT32      Hce;
   EFI_HANDLE  Handle;
   EFI_STATUS  Status;
+
+  // Ungate MT6789 TOPCKGEN (ufs_sel + aes_ufsfde_sel) and INFRACFG_AO (ifrao_ufs + unipro + aes)
+  // BEFORE touching 0x11270000 — LK clock-gates UFSHCI before kernel handoff, so an unclocked
+  // AXI read to 0x11270000 would stall the bus and trigger a hardware reset!
+  MmioWrite32 ((UINTN)(MT6789_TOPCKGEN_BASE + TOPCKGEN_CLK_CFG_9_CLR), TOPCKGEN_UFS_GATE_MASK);
+  MmioWrite32 ((UINTN)(MT6789_TOPCKGEN_BASE + TOPCKGEN_CLK_CFG_UPDATE1), TOPCKGEN_UFS_UPD_MASK);
+  MmioWrite32 ((UINTN)(MT6789_INFRACFG_AO_BASE + INFRACFG_AO_CG2_CLR), INFRACFG_AO_UFS_CG_MASK);
+  MemoryFence ();
+  MicroSecondDelay (50);
+
+  DEBUG ((
+    DEBUG_INFO,
+    "MtkUfsHcDxe: INFRACFG_AO CG2_STA=0x%08x\n",
+    MmioRead32 ((UINTN)(MT6789_INFRACFG_AO_BASE + INFRACFG_AO_CG2_STA))
+  ));
 
   Cap = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_CAP));
   Ver = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_VER));

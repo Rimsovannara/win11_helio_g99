@@ -85,6 +85,15 @@
   mt6789Pkg/Drivers/DynamicMtkFbDxe/DynamicMtkFbDxe.inf
 
   #
+  # Universal MT6789 UFS 2.2 Host Controller (with TOPCKGEN + INFRACFG_AO clock ungating)
+  # + Standard EDK2 UFS/SCSI Stack
+  #
+  mt6789Pkg/Drivers/MtkUfsHostControllerDxe/MtkUfsHostControllerDxe.inf
+  MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+
+  #
   # Universal MT6789 Windows 11 ARM64 ACPI Tables
   #
   mt6789Pkg/AcpiTables/AcpiTables.inf
