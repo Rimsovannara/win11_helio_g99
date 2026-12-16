@@ -1,50 +1,48 @@
-# Windows 11 ARM64 — Universal MediaTek Helio G99 (MT6789)
+# Windows 11 ARM64 — Universal Helio G99 (`MT6789`)
 
-One **universal Project Mu / Silicium UEFI + ACPI 6.3 platform** engineered to run **Windows 11 ARM64** across **all MediaTek Helio G99 (`MT6789`) smartphones and tablets** — **live-verified booting to Project Mu UEFI Menu on Infinix Note 30 (`X6833B`)**.
+[![Download Latest](https://img.shields.io/github/v/release/Rimsovannara/win11_helio_g99?label=Download%20UEFI&style=for-the-badge&color=0078D4)](https://github.com/Rimsovannara/win11_helio_g99/releases/latest)
+[![CI Build](https://img.shields.io/github/actions/workflow/status/Rimsovannara/win11_helio_g99/build-uefi.yml?style=for-the-badge&label=CI%20Build)](https://github.com/Rimsovannara/win11_helio_g99/actions)
 
-Built by **RimSovannra**.
+One **universal Project Mu / Silicium UEFI + ACPI 6.3 platform** engineered for **all MediaTek Helio G99 (`MT6789`) devices** — zero hardcoded panel resolution, framebuffer address, or RAM size.
 
----
-
-## Live Hardware Status (`uefi-r4`)
-
-- **Verified Device:** Infinix Note 30 (`X6833B` / MT6789 / 8 GB LPDDR4X / UFS 2.2 / `1080×2460` DSI video-mode panel)
-- **Live Result:** Boots cleanly to **Project Mu UEFI Menu** via `DynamicMtkFbDxe` (dynamic `disp_ovl0` probing at `0xFDFFF000`, OVL0 alpha-blending disabled, `FD_BASE=0x50000000`, WDT-off ARM64 `BootShim`).
+**Live-verified booting to Project Mu UEFI Menu on Infinix Note 30 (`X6833B`).**
 
 ---
 
-## Why One Image Works on All Helio G99 Devices
+## Platform Summary
 
-| Subsystem | Universal Detection |
-|---|---|
-| **Display & Resolution** | Early `MemoryMapLib` + `DynamicMtkFbDxe` probe live `disp_ovl0` (`0x14005000`) / `disp_ovl0_2l` (`0x14006000`) before MMU init, disable OVL per-pixel alpha blending (`BIT8`), and auto-detect framebuffer base, resolution, stride, and BGR/RGB format on **any panel** (`1080×2460`, `1088×2400`, `1088×2408`, `1200×2000`, `1080×2340`) |
-| **Universal BootShim** | Position-independent 128-byte ARM64 relocator disables MT6789 WDT (`0x10007000`) and relocates UEFI to `0x50000000` (clear of LK/DTB/BL31 `0x40000000..0x48400000`) from any vendor load address |
-| **RAM (4 / 6 / 8 / 12 GB)** | `RamManagerLib` reads MT6789 EMI (`0x10219000` `EMI_CONA`/`EMI_CONH`) at boot |
-| **CPU & Interrupts** | ARMv8.2-A DynamIQ 8-core (`6× A55 + 2× A76`, MPIDR `0x0000..0x0700`), GICv3 (`0x0C000000` / `0x0C040000`), 13 MHz ARM Generic Timer (`29/30/27/26`), PSCI SMC |
-| **GPU (WDDM 2.9 / DX11 / Vulkan)** | DSDT exposes `ACPI\SANI0062` with the exact Mali-G57 MC2 + MT6789 display scanout `_CRS` contract for `mt6789-mali-winarm64` |
-| **Storage & Peripherals** | UEFI `MsdcDxe` (microSD / eMMC) + ACPI nodes for `UFS0` (`0x11270000`), `MSD0`, `MSD1`, `USB0` (`0x11200000`), `UAR0` (`0x11002000`) |
-| **Buttons** | Universal MT6789 PMIC `PWRKEY` (Select / long-press ESC) + `HOMEKEY` / HW Keypad Matrix `KP_MEM1` (`0x10010004`) |
+| Item | Details |
+| :--- | :--- |
+| **Target SoC** | All MediaTek Helio G99 (`MT6789`) |
+| **Test Device** | Infinix Note 30 (`X6833B`, 8 GB, UFS 2.2) |
+| **Display** | Dynamic `disp_ovl0` (`DynamicMtkFbDxe`) |
+| **Memory** | Auto 4 / 6 / 8 / 12 GB via EMI (`0x10219000`) |
+| **GPU ACPI** | `ACPI\SANI0062` (Mali-G57 MC2 WDDM 2.9) |
+| **Storage** | `MsdcDxe` (eMMC/SD) + `MtkUfsHostControllerDxe` |
+| **Firmware** | BootShim ARM64 + Header `v4` & `v0` |
 
 ---
 
 ## Quick Test (Non-Destructive)
 
-Download from **Releases**:
-- **Android 12–16 / GKI 5.10+ G99 devices** (Infinix, Tecno, Xiaomi/Redmi/POCO, Samsung A15/A16/A24, Realme, Motorola):
-  - `UEFI-MT6789-Universal-boot-v4.img` (fast `RELEASE` build)
-  - `UEFI-MT6789-Universal-DEBUG-boot-v4.img` (on-screen framebuffer debug console)
-- **Legacy Android 11/12 G99 bootloaders**: `UEFI-MT6789-Universal-boot-v0.img`
+Download from [**Releases**](https://github.com/Rimsovannara/win11_helio_g99/releases/latest):
+- **Android 12–16 (GKI 5.10+):** `UEFI-MT6789-Universal-boot-v4.img` (`RELEASE`) or `UEFI-MT6789-Universal-DEBUG-boot-v4.img` (`DEBUG` console)
+- **Legacy Android 11/12:** `UEFI-MT6789-Universal-boot-v0.img`
 
-### Option A — RAM Boot (most G99 devices)
+<details>
+<summary><b>Option A — Fastboot RAM Boot (most G99 devices)</b></summary>
 
 ```bash
 adb reboot bootloader
 fastboot boot UEFI-MT6789-Universal-boot-v4.img
 ```
 
-### Option B — Unused Slot B (Transsion / Infinix / Tecno LK where `fastboot boot` is disabled)
+</details>
 
-> Keeps your Primary Slot A Android 100% untouched. Back up `boot_b` first!
+<details>
+<summary><b>Option B — Unused Slot B (Infinix / Tecno / Transsion)</b></summary>
+
+Keeps Primary Slot A Android 100% untouched. Back up `boot_b` first:
 
 ```bash
 # In custom recovery (ADB):
@@ -54,22 +52,35 @@ adb reboot bootloader
 fastboot --set-active=b && fastboot reboot
 ```
 
-To return to Android anytime: hold **Power + Vol Down** → `fastboot --set-active=a && fastboot reboot`.
+Return to Android anytime: hold **Power + Vol Down** → `fastboot --set-active=a && fastboot reboot`.
+
+</details>
 
 ---
 
-## Roadmap
+<details>
+<summary><b>Universal MT6789 Architecture & Hardware Support</b></summary>
 
-- **Phase 1 (Done — Live Verified on `X6833B`):** Universal `MT6789` Project Mu UEFI (`DynamicMtkFbDxe` + EMI RAM + full Windows 11 ARM64 ACPI 6.3 tables + `ACPI\SANI0062`)
-- **Phase 2 (Next):** UEFI internal UFS 2.2 (`MtkUfsHostControllerDxe`) + Windows 11 ARM64 WinPE RAMDisk / microSD boot & ACPI/CPU/RAM verification
-- **Phase 3:** Universal storage (`MtkUfs.sys` / `MtkMsdc.sys`) + Mali-G57 MC2 WDDM 2.9 integration (`mt6789-mali-winarm64`)
-- **Phase 4:** USB OTG host/device + modular touch panel drivers (starting with Novatek `NVT-ts`)
+- **Dynamic OVL0 Display:** Early `MemoryMapLib` + `DynamicMtkFbDxe` probe `disp_ovl0` (`0x14005000`) / `disp_ovl0_2l` (`0x14006000`) before MMU init, disable OVL per-pixel alpha blending (`BIT8`), and auto-detect framebuffer base, resolution, stride, and BGR/RGB format on any panel (`1080×2460`, `1088×2400`, `1088×2408`, `1200×2000`, `1080×2340`).
+- **Universal BootShim:** 128-byte position-independent ARM64 relocator disables MT6789 WDT (`0x10007000`) and relocates UEFI to `0x50000000` (clear of LK/DTB/BL31 `0x40000000..0x48400000`).
+- **Dynamic RAM & CPU:** Auto-sizes 4/6/8/12 GB LPDDR4X via EMI (`EMI_CONA`/`EMI_CONH`); 8-core DynamIQ MADT (`6× A55 + 2× A76`, `0x0000..0x0700`), GICv3 (`0x0C000000` / `0x0C040000`), 13 MHz GTDT (`29/30/27/26`), HW-Reduced PSCI FADT.
+- **Storage & GPU ACPI:** `MtkUfsHostControllerDxe` (`0x11270000` with `TOPCKGEN` + `INFRACFG_AO` UFS clock ungating + `<4 GB` DMA + EDK2 UFS/SCSI stack, auto-skips on eMMC devices), `MsdcDxe` (eMMC/microSD), and DSDT exposing `ACPI\SANI0062` (Mali-G57 MC2 + scanout `_CRS`), `UFS0`, `MSD0`, `MSD1`, `USB0`, `UAR0`.
+- **Buttons:** Universal MT6789 PMIC `PWRKEY` + `HOMEKEY` / HW Keypad Matrix `KP_MEM1` (`0x10010004`).
+
+</details>
+
+<details>
+<summary><b>Roadmap & Credits</b></summary>
+
+- **Phase 1 (Done — Live Verified on `X6833B`):** Universal MT6789 Project Mu UEFI (`DynamicMtkFbDxe` + EMI RAM + Windows 11 ARM64 ACPI 6.3 + `ACPI\SANI0062`)
+- **Phase 2 (Active):** Internal UFS 2.2 (`MtkUfsHostControllerDxe` with `TOPCKGEN`/`INFRACFG_AO` clock ungating) + Windows 11 ARM64 WinPE / microSD boot verification
+- **Phase 3:** Universal storage (`MtkUfs.sys` / `MtkMsdc.sys`) + Mali-G57 MC2 WDDM 2.9 (`mt6789-mali-winarm64`)
+- **Phase 4:** USB OTG host/device + modular touch drivers (`NVT-ts`)
+
+**Credits:** Project Silicium (`Mu-Silicium`), `linux-mediatek/edk2-mtk`, `ahsanihlwn/mt6789-mali-winarm64`, and **RimSovannra**.
+
+</details>
 
 ---
 
-## Credits
-
-- **Project Silicium (`Mu-Silicium`)** — Project Mu / MT6789 silicon foundation
-- **`linux-mediatek/edk2-mtk`** — MT6789 `FD_BASE=0x50000000`, OVL0 alpha-blending, and timer IRQ bring-up research
-- **`ahsanihlwn/mt6789-mali-winarm64`** — MT6789 Mali-G57 MC2 WDDM 2.9 + OVL0 scanout research
-- **RimSovannra** — Universal MT6789 UEFI, `DynamicMtkFbDxe`, ACPI 6.3 platform, and Infinix `X6833B` bring-up
+*Built and tested on real Helio G99 (`X6833B`) hardware by **RimSovannra**.*
