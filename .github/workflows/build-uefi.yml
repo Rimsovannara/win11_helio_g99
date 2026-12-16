@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag (e.g. uefi-r7)"
+        description: "GitHub Release tag (e.g. uefi-r8)"
         required: false
-        default: "uefi-r7"
+        default: "uefi-r8"
 
 permissions:
   contents: write
@@ -85,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ github.event.inputs.release_tag || 'uefi-r7' }}"
+          TAG="${{ github.event.inputs.release_tag || 'uefi-r8' }}"
           gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
           cat <<EOF > out/RELEASE_NOTES.md
           ## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
@@ -93,7 +93,7 @@ jobs:
           One single UEFI binary for **all MediaTek Helio G99 (\`MT6789\`) devices** — zero hardcoded panel resolution, framebuffer address, or RAM size. **Live-verified on real Infinix Note 30 (\`X6833B\`) hardware!**
 
           ### Highlights
-          - **Universal Internal UFS 2.2 Storage (\`MtkUfsHostControllerDxe\`)**: Implements \`EDKII_UFS_HOST_CONTROLLER_PROTOCOL\` on MT6789 UFSHCI (\`0x11270000\`) with ARM64 non-coherent DMA + EDK2 \`UfsPassThruDxe\` / \`ScsiBusDxe\` / \`ScsiDiskDxe\` (auto-skips cleanly on eMMC-only MT6789 devices, where \`MsdcDxe\` handles eMMC/microSD).
+          - **Storage (\`MsdcDxe\` + \`EmmcDxe\` / \`SdDxe\`)**: Full eMMC (\`MSDC0\`) and microSD (\`MSDC1\`) GPT/FAT32 boot support (internal UFS 2.2 \`MtkUfsHostControllerDxe\` kept in-tree pending \`INFRACFG_AO\` clock-ungate bring-up).
           - **Dynamic OVL0 Display Driver (\`DynamicMtkFbDxe\` + early \`MemoryMapLib\` probe)**: Reads live framebuffer address, resolution, stride, and BGR/RGB format directly from \`disp_ovl0\` (\`0x14005000\`) / \`disp_ovl0_2l\` (\`0x14006000\`), disables OVL per-pixel alpha blending (\`BIT8\`), and reserves the FB before MMU init.
           - **Dynamic RAM Detection (\`RamManagerLib\`)**: Auto-detects 4 / 6 / 8 / 12 GB LPDDR4X directly from MT6789 EMI (\`0x10219000\`).
           - **Windows 11 ARM64 ACPI 6.3 Tables**: 8-core DynamIQ MADT (\`0x0000..0x0700\`, GICv3 \`0x0C000000\`/\`0x0C040000\`), HW-Reduced PSCI FADT, 13 MHz GTDT (\`29/30/27/26\`), DBG2 (\`UART0\`), and DSDT with **\`ACPI\\SANI0062\`** (exact \`_CRS\` for \`mt6789-mali-winarm64\` WDDM 2.9 + Direct3D 11 + Vulkan 1.3), \`UFS0\`, \`MSD0\`, \`MSD1\`, \`USB0\`, \`UAR0\`.
