@@ -16,6 +16,11 @@
   PcBdsPkg/PcBdsPkg.dec
 
 [LibraryClasses]
+  BaseLib
   DebugLib
+  IoLib
   MsBootOptionsLib
+  TimerLib
   UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
