@@ -39,9 +39,10 @@
   INF MdeModulePkg/Bus/Sd/SdDxe/SdDxe.inf
 
   INF mt6789Pkg/Drivers/MtkUfsHostControllerDxe/MtkUfsHostControllerDxe.inf
-  INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
-  INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
-  INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+  # Temporarily isolate MtkUfsHostControllerDxe probe from UfsPassThruDxe to pinpoint exact stage:
+  # INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  # INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  # INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
 
   INF SiliciumPkg/Drivers/KeypadDeviceDxe/KeypadDeviceDxe.inf
   INF SiliciumPkg/Drivers/KeypadDxe/KeypadDxe.inf

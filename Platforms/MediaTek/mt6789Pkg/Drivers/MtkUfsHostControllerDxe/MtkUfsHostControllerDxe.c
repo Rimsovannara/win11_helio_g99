@@ -22,6 +22,7 @@
 #include <Library/TimerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/DevicePath.h>
+#include <Protocol/GraphicsOutput.h>
 #include <Protocol/PciIo.h>
 #include <Protocol/UfsHostController.h>
 #include <Protocol/UfsHostControllerPlatform.h>
@@ -361,6 +362,45 @@ STATIC EDKII_UFS_HC_PLATFORM_PROTOCOL  mMtkUfsHcPlatformProtocol = {
   TRUE
 };
 
+STATIC
+VOID
+DrawDiagBand (
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop,
+  IN UINT32                        BandIndex,
+  IN UINT32                        ColorRgb
+  )
+{
+  UINT32  Width;
+  UINT32  Pitch;
+  UINT32  YStart;
+  UINT32  YEnd;
+  UINT32  *Fb;
+  UINT32  y;
+  UINT32  x;
+
+  if ((Gop == NULL) || (Gop->Mode == NULL) || (Gop->Mode->Info == NULL) ||
+      (Gop->Mode->FrameBufferBase == 0))
+  {
+    return;
+  }
+
+  Width  = Gop->Mode->Info->HorizontalResolution;
+  Pitch  = Gop->Mode->Info->PixelsPerScanLine;
+  YStart = BandIndex * 160u;
+  YEnd   = YStart + 140u;
+  if (YEnd > Gop->Mode->Info->VerticalResolution) {
+    return;
+  }
+
+  Fb = (UINT32 *)(UINTN)Gop->Mode->FrameBufferBase;
+  for (y = YStart; y < YEnd; y++) {
+    for (x = 0; x < Width; x++) {
+      Fb[y * Pitch + x] = ColorRgb;
+    }
+  }
+  WriteBackDataCacheRange (&Fb[YStart * Pitch], (UINTN)(YEnd - YStart) * Pitch * sizeof (UINT32));
+}
+
 EFI_STATUS
 EFIAPI
 MtkUfsHostControllerDxeEntry (
@@ -368,12 +408,21 @@ MtkUfsHostControllerDxeEntry (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
-  UINT32      Cap;
-  UINT32      Ver;
-  UINT32      Hcs;
-  UINT32      Hce;
-  EFI_HANDLE  Handle;
-  EFI_STATUS  Status;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
+  UINT32                        Cg2Sta;
+  UINT32                        Cap;
+  UINT32                        Ver;
+  UINT32                        Hcs;
+  UINT32                        Hce;
+  EFI_HANDLE                    Handle;
+  EFI_STATUS                    Status;
+
+  Gop = NULL;
+  gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
+
+  // Band 0 (YELLOW): Entered MtkUfsHostControllerDxeEntry (before clock/MMIO access)
+  DrawDiagBand (Gop, 0, 0x00FFFF00u);
+  MicroSecondDelay (800000);
 
   // Ungate MT6789 TOPCKGEN (ufs_sel + aes_ufsfde_sel) and INFRACFG_AO (ifrao_ufs + unipro + aes)
   // BEFORE touching 0x11270000 — LK clock-gates UFSHCI before kernel handoff, so an unclocked
@@ -383,17 +432,34 @@ MtkUfsHostControllerDxeEntry (
   MmioWrite32 ((UINTN)(MT6789_INFRACFG_AO_BASE + INFRACFG_AO_CG2_CLR), INFRACFG_AO_UFS_CG_MASK);
   MemoryFence ();
   MicroSecondDelay (50);
+  Cg2Sta = MmioRead32 ((UINTN)(MT6789_INFRACFG_AO_BASE + INFRACFG_AO_CG2_STA));
+
+  // Band 1 (CYAN): TOPCKGEN + INFRACFG_AO clock ungate succeeded!
+  DrawDiagBand (Gop, 1, 0x0000FFFFu);
+  MicroSecondDelay (800000);
 
   DEBUG ((
     DEBUG_INFO,
     "MtkUfsHcDxe: INFRACFG_AO CG2_STA=0x%08x\n",
-    MmioRead32 ((UINTN)(MT6789_INFRACFG_AO_BASE + INFRACFG_AO_CG2_STA))
+    Cg2Sta
   ));
 
   Cap = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_CAP));
   Ver = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_VER));
   Hcs = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCS));
   Hce = MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCE));
+
+  // Band 2 (BLUE): UFSHCI 0x11270000 MMIO read succeeded!
+  DrawDiagBand (Gop, 2, 0x000080FFu);
+  MicroSecondDelay (800000);
+
+  // Band 3 (GREEN if HCE=1 & DP=1, RED if HCE/DP=0 or CAP invalid):
+  if ((Cap != 0u) && (Cap != 0xFFFFFFFFu) && ((Hce & BIT0) != 0u) && ((Hcs & BIT0) != 0u)) {
+    DrawDiagBand (Gop, 3, 0x0000FF00u);
+  } else {
+    DrawDiagBand (Gop, 3, 0x00FF0000u);
+  }
+  MicroSecondDelay (800000);
 
   DEBUG ((
     DEBUG_INFO,
