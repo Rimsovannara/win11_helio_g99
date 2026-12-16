@@ -106,8 +106,17 @@ ProbeOvlFrameBufferEarly (
     UINT64 RawLen  = (UINT64)Pitch * (UINT64)Height;
     UINT64 BaseAl  = Addr & ~0xFFFULL;
     UINT64 EndAl   = ((Addr + RawLen) + 0xFFFULL) & ~0xFFFULL;
+    UINT64 LenAl   = EndAl - BaseAl;
+
+    // Zero FrameBufferSerialPortLib's (XPos, YPos) cursor stored at the final 8 bytes of
+    // "Display Reserved" BEFORE SEC runs: stale non-zero DRAM there causes an immediate
+    // out-of-bounds Data Abort on the first DEBUG() character in DEBUG builds!
+    if (LenAl >= 16ULL) {
+      MmioWrite64 (BaseAl + LenAl - 8ULL, 0ULL);
+    }
+
     *OutBase       = BaseAl;
-    *OutLength     = EndAl - BaseAl;
+    *OutLength     = LenAl;
     return TRUE;
   }
 
