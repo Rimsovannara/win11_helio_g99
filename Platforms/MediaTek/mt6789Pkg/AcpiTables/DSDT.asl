@@ -66,11 +66,13 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "MTK   ", "MT6789  ", 0x00006789)
 
         //
         // MediaTek MT6789 UFS 2.2 Host Controller (UFSHCI)
-        // SPI 137 -> GSI 169
+        // SPI 137 -> GSI 169; _CLS { 0x01, 0x09, 0x01 } generates ACPI\CC_010901
+        // so Microsoft's signed inbox storufs.sys binds automatically on Windows 11 ARM64!
         //
         Device (UFS0)
         {
             Name (_HID, "MTK6789")
+            Name (_CLS, Package (3) { 0x01, 0x09, 0x01 })
             Name (_UID, 0)
             Name (_CCA, 0)
 
@@ -81,7 +83,7 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "MTK   ", "MT6789  ", 0x00006789)
 
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadWrite, 0x11270000, 0x00002300)
+                Memory32Fixed (ReadWrite, 0x11270000, 0x00003000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 169 }
             })
         }
