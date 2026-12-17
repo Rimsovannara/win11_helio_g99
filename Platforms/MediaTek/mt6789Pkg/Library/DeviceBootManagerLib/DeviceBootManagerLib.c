@@ -12,6 +12,7 @@
 #include <Uefi.h>
 #include <Library/DebugLib.h>
 #include <Library/DeviceBootManagerLib.h>
+#include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/MsBootOptionsLib.h>
 #include <Library/TimerLib.h>
@@ -119,6 +120,15 @@ DeviceBootManagerUnableToBoot (
     gST->ConOut->ClearScreen (gST->ConOut);
     Print (L"\r\n  MediaTek Helio G99 (MT6789) Universal UEFI\r\n");
     Print (L"  UFS HC: %u  |  ScsiPT: %u  |  BlockIo/Parts: %u  |  FAT32 FS: %u\r\n", UfsHcCount, ScsiPtCount, BlkCount, FsCount);
+    if (UfsHcCount > 0) {
+      Print (
+        L"  UFSHCI HCS=0x%08x HCE=0x%08x IS=0x%08x RSR=0x%08x\r\n",
+        MmioRead32 (0x11270030u),
+        MmioRead32 (0x11270034u),
+        MmioRead32 (0x11270020u),
+        MmioRead32 (0x11270060u)
+      );
+    }
     Print (L"  No \\EFI\\BOOT\\BOOTAA64.EFI found -> opening Project Mu Boot Manager...\r\n");
     MicroSecondDelay (2500000);
   }

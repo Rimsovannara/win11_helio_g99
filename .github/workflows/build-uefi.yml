@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag (e.g. uefi-r14)"
+        description: "GitHub Release tag (e.g. uefi-r15)"
         required: false
-        default: "uefi-r14"
+        default: "uefi-r15"
 
 permissions:
   contents: write
@@ -85,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ github.event.inputs.release_tag || 'uefi-r14' }}"
+          TAG="${{ github.event.inputs.release_tag || 'uefi-r15' }}"
           gh release delete "$TAG" -R "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
           cat <<EOF > out/RELEASE_NOTES.md
           ## Universal MediaTek Helio G99 (MT6789) UEFI (${TAG})
@@ -93,7 +93,7 @@ jobs:
           One single UEFI binary for **all MediaTek Helio G99 (\`MT6789\`) devices** — zero hardcoded panel resolution, framebuffer address, or RAM size. **Live-verified on real Infinix Note 30 (\`X6833B\`) hardware!**
 
           ### Highlights
-          - **Universal Internal UFS 2.2 Storage (\`MtkUfsHostControllerDxe\`)**: Ungates MT6789 \`TOPCKGEN\` (\`ufs_sel\`/\`aes_ufsfde_sel\`) & \`INFRACFG_AO\` (\`ifrao_ufs\`/\`unipro\`/\`aes\`) clocks before accessing UFSHCI (\`0x11270000\`), stops LK's old UTRL/UTMRL rings while preserving the live HS-G3 link, and pairs with EDK2 \`UfsPassThruDxe\`/\`ScsiBusDxe\`/\`ScsiDiskDxe\` (auto-skips cleanly on eMMC-only MT6789 devices, where \`MsdcDxe\` handles eMMC/microSD).
+          - **Universal Internal UFS 2.2 Storage (\`MtkUfsHostControllerDxe\`)**: Implements the full MT6789 UFS bring-up sequence reverse-engineered from real hardware (\`TOPCKGEN\`/\`INFRACFG_AO\` clock ungating, \`hci_rst\`/\`crypto_rst\`/\`unipro_rst\` reset pulse, \`REG_UFS_XOUFS_CTRL\` refclk enable, BL31 ATF SMC64 \`0xC2000276\` \`UFS_RST_N\` hardware reset release after LK's \`ufs_deinit()\`, UniPro \`0xD0A8\`/\`0x155E\`/\`0xD0A6\` pre-link setup, clean \`DME_LINKSTARTUP\`, and uncached \`EFI_MEMORY_UC\` DMA descriptors) paired with EDK2 \`UfsPassThruDxe\`/\`ScsiBusDxe\`/\`ScsiDiskDxe\`. Auto-skips cleanly on eMMC-only MT6789 devices.
           - **Dynamic OVL0 Display Driver (\`DynamicMtkFbDxe\` + early \`MemoryMapLib\` probe)**: Reads live framebuffer address, resolution, stride, and BGR/RGB format directly from \`disp_ovl0\` (\`0x14005000\`) / \`disp_ovl0_2l\` (\`0x14006000\`), disables OVL per-pixel alpha blending (\`BIT8\`), and reserves the FB before MMU init.
           - **Dynamic RAM Detection (\`RamManagerLib\`)**: Auto-detects 4 / 6 / 8 / 12 GB LPDDR4X directly from MT6789 EMI (\`0x10219000\`).
           - **Windows 11 ARM64 ACPI 6.3 Tables**: 8-core DynamIQ MADT (\`0x0000..0x0700\`, GICv3 \`0x0C000000\`/\`0x0C040000\`), HW-Reduced PSCI FADT, 13 MHz GTDT (\`29/30/27/26\`), DBG2 (\`UART0\`), and DSDT with **\`ACPI\\SANI0062\`** (exact \`_CRS\` for \`mt6789-mali-winarm64\` WDDM 2.9 + Direct3D 11 + Vulkan 1.3), \`UFS0\`, \`MSD0\`, \`MSD1\`, \`USB0\`, \`UAR0\`.
