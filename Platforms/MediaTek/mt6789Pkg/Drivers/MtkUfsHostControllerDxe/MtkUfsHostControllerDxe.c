@@ -12,6 +12,7 @@
 **/
 
 #include <Uefi.h>
+#include <Library/ArmMmuLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
@@ -102,6 +103,8 @@ MtkUfsHcGetMmioBar (
 typedef struct {
   EDKII_UFS_HOST_CONTROLLER_OPERATION  Operation;
   VOID                                 *HostAddress;
+  VOID                                 *BounceBuffer;
+  UINTN                                BouncePages;
   UINTN                                NumberOfBytes;
 } MTK_UFS_MAP_INFO;
 
@@ -119,8 +122,9 @@ MtkUfsHcAllocateBuffer (
 {
   EFI_PHYSICAL_ADDRESS  Addr;
   EFI_STATUS            Status;
+  UINTN                 Size;
 
-  if ((This == NULL) || (HostAddress == NULL)) {
+  if ((This == NULL) || (HostAddress == NULL) || (Pages == 0)) {
     return EFI_INVALID_PARAMETER;
   }
 
@@ -128,19 +132,26 @@ MtkUfsHcAllocateBuffer (
     return EFI_UNSUPPORTED;
   }
 
-  // Keep DMA descriptors (UTRL/UTMRL/UCD/PRDT) strictly below 4 GB for 32-bit DMA compatibility
+  // Keep DMA descriptors (UTRL/UTMRL/UCD/PRDT) strictly below 4 GB and mark UNCACHED (EFI_MEMORY_UC)
+  // because MT6789 UFSHCI DMA is non-coherent with ARM64 CPU caches and UfsPassThruDxe accesses
+  // CommonBuffer descriptors directly without per-command cache flush/invalidate!
   Addr   = 0xFFFFFFFFULL;
   Status = gBS->AllocatePages (AllocateMaxAddress, MemoryType, Pages, &Addr);
-  if (EFI_ERROR (Status)) {
-    Status = gBS->AllocatePages (AllocateAnyPages, MemoryType, Pages, &Addr);
-  }
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
+  Size = EFI_PAGES_TO_SIZE (Pages);
+  ZeroMem ((VOID *)(UINTN)Addr, Size);
+  WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)Addr, Size);
+
+  Status = ArmSetMemoryAttributes (Addr, Size, EFI_MEMORY_UC, 0);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "MtkUfsHcDxe: ArmSetMemoryAttributes(UC, 0x%lx, 0x%x) failed: %r\n", Addr, Size, Status));
+  }
+  MemoryFence ();
+
   *HostAddress = (VOID *)(UINTN)Addr;
-  ZeroMem (*HostAddress, EFI_PAGES_TO_SIZE (Pages));
-  WriteBackInvalidateDataCacheRange (*HostAddress, EFI_PAGES_TO_SIZE (Pages));
   return EFI_SUCCESS;
 }
 
@@ -153,11 +164,19 @@ MtkUfsHcFreeBuffer (
   IN  VOID                                *HostAddress
   )
 {
+  EFI_PHYSICAL_ADDRESS  Addr;
+  UINTN                 Size;
+
   if ((This == NULL) || (HostAddress == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  return gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress, Pages);
+  Addr = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
+  Size = EFI_PAGES_TO_SIZE (Pages);
+  ArmSetMemoryAttributes (Addr, Size, EFI_MEMORY_WB, 0);
+  MemoryFence ();
+
+  return gBS->FreePages (Addr, Pages);
 }
 
 STATIC
@@ -172,7 +191,10 @@ MtkUfsHcMap (
   OUT    VOID                                 **Mapping
   )
 {
-  MTK_UFS_MAP_INFO  *MapInfo;
+  MTK_UFS_MAP_INFO      *MapInfo;
+  EFI_PHYSICAL_ADDRESS  BounceAddr;
+  EFI_STATUS            Status;
+  UINTN                 BouncePages;
 
   if ((This == NULL) || (HostAddress == NULL) || (NumberOfBytes == NULL) ||
       (DeviceAddress == NULL) || (Mapping == NULL))
@@ -180,7 +202,14 @@ MtkUfsHcMap (
     return EFI_INVALID_PARAMETER;
   }
 
-  MapInfo = AllocatePool (sizeof (MTK_UFS_MAP_INFO));
+  if ((Operation != EdkiiUfsHcOperationBusMasterRead) &&
+      (Operation != EdkiiUfsHcOperationBusMasterWrite) &&
+      (Operation != EdkiiUfsHcOperationBusMasterCommonBuffer))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  MapInfo = AllocateZeroPool (sizeof (MTK_UFS_MAP_INFO));
   if (MapInfo == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
@@ -189,15 +218,39 @@ MtkUfsHcMap (
   MapInfo->HostAddress   = HostAddress;
   MapInfo->NumberOfBytes = *NumberOfBytes;
 
+  // Bounce-buffer any >4 GB data buffer below 4 GB for 32-bit safe UFSHCI DMA
+  if ((Operation != EdkiiUfsHcOperationBusMasterCommonBuffer) &&
+      (((UINT64)(UINTN)HostAddress + *NumberOfBytes) > 0x100000000ULL))
+  {
+    BouncePages = EFI_SIZE_TO_PAGES (*NumberOfBytes);
+    BounceAddr  = 0xFFFFFFFFULL;
+    Status      = gBS->AllocatePages (AllocateMaxAddress, EfiBootServicesData, BouncePages, &BounceAddr);
+    if (EFI_ERROR (Status)) {
+      FreePool (MapInfo);
+      return Status;
+    }
+
+    MapInfo->BounceBuffer = (VOID *)(UINTN)BounceAddr;
+    MapInfo->BouncePages  = BouncePages;
+    if (Operation == EdkiiUfsHcOperationBusMasterRead) {
+      CopyMem (MapInfo->BounceBuffer, HostAddress, *NumberOfBytes);
+      WriteBackDataCacheRange (MapInfo->BounceBuffer, *NumberOfBytes);
+    } else {
+      WriteBackInvalidateDataCacheRange (MapInfo->BounceBuffer, *NumberOfBytes);
+    }
+
+    *DeviceAddress = BounceAddr;
+    *Mapping       = MapInfo;
+    return EFI_SUCCESS;
+  }
+
   if (Operation == EdkiiUfsHcOperationBusMasterRead) {
     WriteBackDataCacheRange (HostAddress, *NumberOfBytes);
-  } else if ((Operation == EdkiiUfsHcOperationBusMasterWrite) ||
-             (Operation == EdkiiUfsHcOperationBusMasterCommonBuffer))
-  {
+  } else if (Operation == EdkiiUfsHcOperationBusMasterWrite) {
     WriteBackInvalidateDataCacheRange (HostAddress, *NumberOfBytes);
   } else {
-    FreePool (MapInfo);
-    return EFI_INVALID_PARAMETER;
+    // CommonBuffer was already mapped EFI_MEMORY_UC in AllocateBuffer
+    MemoryFence ();
   }
 
   *DeviceAddress = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
@@ -221,9 +274,13 @@ MtkUfsHcUnmap (
 
   if (Mapping != NULL) {
     MapInfo = (MTK_UFS_MAP_INFO *)Mapping;
-    if ((MapInfo->Operation == EdkiiUfsHcOperationBusMasterWrite) ||
-        (MapInfo->Operation == EdkiiUfsHcOperationBusMasterCommonBuffer))
-    {
+    if (MapInfo->BounceBuffer != NULL) {
+      if (MapInfo->Operation == EdkiiUfsHcOperationBusMasterWrite) {
+        InvalidateDataCacheRange (MapInfo->BounceBuffer, MapInfo->NumberOfBytes);
+        CopyMem (MapInfo->HostAddress, MapInfo->BounceBuffer, MapInfo->NumberOfBytes);
+      }
+      gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)MapInfo->BounceBuffer, MapInfo->BouncePages);
+    } else if (MapInfo->Operation == EdkiiUfsHcOperationBusMasterWrite) {
       InvalidateDataCacheRange (MapInfo->HostAddress, MapInfo->NumberOfBytes);
     }
     FreePool (MapInfo);

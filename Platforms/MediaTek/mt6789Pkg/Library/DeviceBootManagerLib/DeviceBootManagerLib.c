@@ -19,6 +19,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Protocol/BlockIo.h>
+#include <Protocol/ScsiPassThruExt.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/UfsHostController.h>
 
@@ -77,15 +78,23 @@ DeviceBootManagerUnableToBoot (
   EFI_STATUS                    Status;
   EFI_BOOT_MANAGER_LOAD_OPTION  LoadOption;
   EFI_HANDLE                    *Handles;
-  UINTN                         UfsHcCount = 0;
-  UINTN                         BlkCount   = 0;
-  UINTN                         FsCount    = 0;
+  UINTN                         UfsHcCount  = 0;
+  UINTN                         ScsiPtCount = 0;
+  UINTN                         BlkCount    = 0;
+  UINTN                         FsCount     = 0;
 
   EfiBootManagerConnectAll ();
   EfiBootManagerRefreshAllBootOption ();
 
   Handles = NULL;
   if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEdkiiUfsHostControllerProtocolGuid, NULL, &UfsHcCount, &Handles)) &&
+      (Handles != NULL))
+  {
+    FreePool (Handles);
+  }
+
+  Handles = NULL;
+  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiExtScsiPassThruProtocolGuid, NULL, &ScsiPtCount, &Handles)) &&
       (Handles != NULL))
   {
     FreePool (Handles);
@@ -109,7 +118,7 @@ DeviceBootManagerUnableToBoot (
     gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTCYAN, EFI_BLACK));
     gST->ConOut->ClearScreen (gST->ConOut);
     Print (L"\r\n  MediaTek Helio G99 (MT6789) Universal UEFI\r\n");
-    Print (L"  UFS Controllers: %u  |  Block Devices/Partitions: %u  |  FAT32 FS: %u\r\n", UfsHcCount, BlkCount, FsCount);
+    Print (L"  UFS HC: %u  |  ScsiPT: %u  |  BlockIo/Parts: %u  |  FAT32 FS: %u\r\n", UfsHcCount, ScsiPtCount, BlkCount, FsCount);
     Print (L"  No \\EFI\\BOOT\\BOOTAA64.EFI found -> opening Project Mu Boot Manager...\r\n");
     MicroSecondDelay (2500000);
   }

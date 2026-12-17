@@ -16,11 +16,13 @@
   MtkUfsHostControllerDxe.c
 
 [Packages]
+  ArmPkg/ArmPkg.dec
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   EmbeddedPkg/EmbeddedPkg.dec
 
 [LibraryClasses]
+  ArmMmuLib
   BaseLib
   BaseMemoryLib
   CacheMaintenanceLib

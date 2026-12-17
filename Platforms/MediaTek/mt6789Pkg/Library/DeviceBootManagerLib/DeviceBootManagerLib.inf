@@ -27,4 +27,5 @@
 [Protocols]
   gEdkiiUfsHostControllerProtocolGuid
   gEfiBlockIoProtocolGuid
+  gEfiExtScsiPassThruProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
