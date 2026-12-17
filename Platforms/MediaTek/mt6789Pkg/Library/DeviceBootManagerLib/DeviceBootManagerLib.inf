@@ -16,10 +16,14 @@
   PcBdsPkg/PcBdsPkg.dec
 
 [LibraryClasses]
+  BaseLib
+  BaseMemoryLib
   DebugLib
+  DevicePathLib
   IoLib
   MemoryAllocationLib
   MsBootOptionsLib
+  PrintLib
   TimerLib
   UefiBootManagerLib
   UefiBootServicesTableLib
@@ -28,5 +32,6 @@
 [Protocols]
   gEdkiiUfsHostControllerProtocolGuid
   gEfiBlockIoProtocolGuid
+  gEfiDiskIoProtocolGuid
   gEfiExtScsiPassThruProtocolGuid
   gEfiSimpleFileSystemProtocolGuid

@@ -250,9 +250,13 @@ MtkUfsHcMap (
   MapInfo->HostAddress   = HostAddress;
   MapInfo->NumberOfBytes = *NumberOfBytes;
 
-  // Bounce-buffer any >4 GB data buffer below 4 GB for 32-bit safe UFSHCI DMA
+  // Bounce-buffer any >4 GB or non-64B-cacheline-aligned data buffer into page-aligned
+  // <4 GB RAM so ARM64 DC CIVAC / DC IVAC never collides with adjacent heap metadata
+  // and UFSHCI PRDT always receives a 4-byte-aligned <4 GB physical address!
   if ((Operation != EdkiiUfsHcOperationBusMasterCommonBuffer) &&
-      (((UINT64)(UINTN)HostAddress + *NumberOfBytes) > 0x100000000ULL))
+      ((((UINT64)(UINTN)HostAddress + *NumberOfBytes) > 0x100000000ULL) ||
+       (((UINTN)HostAddress & 63u) != 0u) ||
+       ((*NumberOfBytes & 63u) != 0u)))
   {
     BouncePages = EFI_SIZE_TO_PAGES (*NumberOfBytes);
     BounceAddr  = 0xFFFFFFFFULL;
@@ -266,9 +270,9 @@ MtkUfsHcMap (
     MapInfo->BouncePages  = BouncePages;
     if (Operation == EdkiiUfsHcOperationBusMasterRead) {
       CopyMem (MapInfo->BounceBuffer, HostAddress, *NumberOfBytes);
-      WriteBackDataCacheRange (MapInfo->BounceBuffer, *NumberOfBytes);
+      WriteBackDataCacheRange (MapInfo->BounceBuffer, EFI_PAGES_TO_SIZE (BouncePages));
     } else {
-      WriteBackInvalidateDataCacheRange (MapInfo->BounceBuffer, *NumberOfBytes);
+      WriteBackInvalidateDataCacheRange (MapInfo->BounceBuffer, EFI_PAGES_TO_SIZE (BouncePages));
     }
 
     *DeviceAddress = BounceAddr;
@@ -308,7 +312,7 @@ MtkUfsHcUnmap (
     MapInfo = (MTK_UFS_MAP_INFO *)Mapping;
     if (MapInfo->BounceBuffer != NULL) {
       if (MapInfo->Operation == EdkiiUfsHcOperationBusMasterWrite) {
-        InvalidateDataCacheRange (MapInfo->BounceBuffer, MapInfo->NumberOfBytes);
+        InvalidateDataCacheRange (MapInfo->BounceBuffer, EFI_PAGES_TO_SIZE (MapInfo->BouncePages));
         CopyMem (MapInfo->HostAddress, MapInfo->BounceBuffer, MapInfo->NumberOfBytes);
       }
       gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)MapInfo->BounceBuffer, MapInfo->BouncePages);
