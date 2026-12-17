@@ -78,13 +78,25 @@
 #define UFSHCI_REG_XOUFS_CTRL        0x140u
 #define UFSHCI_XOUFS_REFCLK_CTRL     BIT7
 
-// UIC DME Opcodes & MediaTek UniPro Attributes (verified from ufs-mediatek-mod.ko)
+// UIC DME Opcodes & MediaTek UniPro Attributes (verified from ufs-mediatek-mod.ko & lk_raw.bin)
 #define UFS_UIC_DME_GET              0x01u
 #define UFS_UIC_DME_SET              0x02u
 #define UFS_ATTR_PA_LOCAL_TX_LCC_EN  0x155E0000u
+#define UFS_ATTR_PA_ACTIVE_TX_LANES  0x15600000u
+#define UFS_ATTR_PA_CONN_TX_LANES    0x15610000u
+#define UFS_ATTR_PA_TX_GEAR          0x15680000u
+#define UFS_ATTR_PA_TX_TERMINATION   0x15690000u
+#define UFS_ATTR_PA_HS_SERIES        0x156A0000u
+#define UFS_ATTR_PA_PWR_MODE         0x15710000u
+#define UFS_ATTR_PA_ACTIVE_RX_LANES  0x15800000u
+#define UFS_ATTR_PA_CONN_RX_LANES    0x15810000u
+#define UFS_ATTR_PA_RX_GEAR          0x15830000u
+#define UFS_ATTR_PA_RX_TERMINATION   0x15840000u
+#define UFS_ATTR_PA_MAX_RX_HS_GEAR   0x15870000u
 #define UFS_ATTR_VS_SAVEPWR_CTRL     0xD0A60000u
 #define UFS_ATTR_VS_UNIPRO_LPM       0xD0A80000u
 #define UFS_ATTR_VS_DEBUG_CTRL       0xD0A10000u
+#define UFSHCI_IS_UPMS               BIT4
 
 #pragma pack(1)
 typedef struct {
@@ -638,10 +650,69 @@ MtkUfsHcPlatformCallback (
 
     case EdkiiUfsHcPostLinkStartup:
       if ((DriverInterface != NULL) && (DriverInterface->UfsExecUicCommand != NULL)) {
+        UINT32  TxLanes = 1u;
+        UINT32  RxLanes = 1u;
+        UINT32  MaxGear = 3u;
+        UINT32  Upmcrs  = 0u;
+
         Val = 0;
         if (!EFI_ERROR (MtkUfsDmeGet (DriverInterface, UFS_ATTR_VS_DEBUG_CTRL, &Val))) {
           MtkUfsDmeSet (DriverInterface, UFS_ATTR_VS_DEBUG_CTRL, Val & ~BIT5);
         }
+
+        // Switch UniPro link from slow PWM-G1 (~0.5 MB/s) to Fast High-Speed HS-G3 Rate B
+        // (~300-500 MB/s, exact sequence from MT6789 lk_raw.bin ufshcd_uic_pwr_ctrl 0x33140..0x3331c)
+        // so large Windows 11 boot.wim / OS reads complete in ~2 seconds instead of 18+ minutes!
+        if (!EFI_ERROR (MtkUfsDmeGet (DriverInterface, UFS_ATTR_PA_CONN_TX_LANES, &Val)) && (Val >= 1u) && (Val <= 2u)) {
+          TxLanes = Val;
+        }
+        if (!EFI_ERROR (MtkUfsDmeGet (DriverInterface, UFS_ATTR_PA_CONN_RX_LANES, &Val)) && (Val >= 1u) && (Val <= 2u)) {
+          RxLanes = Val;
+        }
+        if (!EFI_ERROR (MtkUfsDmeGet (DriverInterface, UFS_ATTR_PA_MAX_RX_HS_GEAR, &Val)) && (Val >= 1u) && (Val <= 3u)) {
+          MaxGear = Val;
+        }
+
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_TX_TERMINATION, 1u);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_RX_TERMINATION, 1u);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_TX_GEAR, MaxGear);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_RX_GEAR, MaxGear);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_ACTIVE_TX_LANES, TxLanes);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_ACTIVE_RX_LANES, RxLanes);
+        MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_HS_SERIES, 2u); // Rate B
+        // Set JEDEC DL FC0/TC0/AFC0 protection timeouts before FAST_MODE switch
+        MtkUfsDmeSet (DriverInterface, 0x15B00000u, 0x1FFFu);
+        MtkUfsDmeSet (DriverInterface, 0x15B10000u, 0xFFFFu);
+        MtkUfsDmeSet (DriverInterface, 0x15B20000u, 0x7FFFu);
+        MtkUfsDmeSet (DriverInterface, 0x15B30000u, 0x1FFFu);
+        MtkUfsDmeSet (DriverInterface, 0x15B40000u, 0xFFFFu);
+        MtkUfsDmeSet (DriverInterface, 0x15B50000u, 0x7FFFu);
+
+        // Clear stale UPMS bit, trigger FAST_MODE (0x11), and wait for IS.UPMS completion
+        MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IS), UFSHCI_IS_UPMS);
+        MemoryFence ();
+        Status = MtkUfsDmeSet (DriverInterface, UFS_ATTR_PA_PWR_MODE, 0x11u);
+        if (!EFI_ERROR (Status)) {
+          for (Retry = 0; Retry < 500u; Retry++) {
+            if ((MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IS)) & UFSHCI_IS_UPMS) != 0u) {
+              MmioWrite32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_IS), UFSHCI_IS_UPMS);
+              break;
+            }
+            MicroSecondDelay (1000);
+          }
+          Upmcrs = (MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCS)) >> 8) & 0x7u;
+        }
+
+        DEBUG ((
+          DEBUG_INFO,
+          "MtkUfsHcDxe: HS-G%u Rate-B (%uT/%uR) switch Status=%r UPMCRS=%u HCS=0x%08x\n",
+          MaxGear,
+          TxLanes,
+          RxLanes,
+          Status,
+          Upmcrs,
+          MmioRead32 ((UINTN)(MT6789_UFSHCI_BASE + UFSHCI_REG_HCS))
+        ));
       }
       return EFI_SUCCESS;
 

@@ -233,11 +233,23 @@ DeviceBootManagerUnableToBoot (
         );
       WriteDiagToEsp (Root, LogBuf);
 
+      if ((gST != NULL) && (gST->ConOut != NULL)) {
+        gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTCYAN, EFI_BLACK));
+        Print (
+          L"\r\n  MT6789 UEFI: UFS HCS=0x%08x | Loading %s...\r\n",
+          (UfsHcCount > 0) ? MmioRead32 (0x11270030u) : 0u,
+          LastBootPath
+        );
+      }
+
       FileDp = FileDevicePath (FsHandles[Idx], LastBootPath);
       if (FileDp != NULL) {
         Status = gBS->LoadImage (TRUE, gImageHandle, FileDp, NULL, 0, &ImageHandle);
         FreePool (FileDp);
         if (!EFI_ERROR (Status)) {
+          if ((gST != NULL) && (gST->ConOut != NULL)) {
+            Print (L"  MT6789 UEFI: Starting %s...\r\n", LastBootPath);
+          }
           Root->Close (Root);
           Status = gBS->StartImage (ImageHandle, NULL, NULL);
           LastBootErr = Status;
