@@ -223,8 +223,11 @@ DeviceBootManagerUnableToBoot (
       AsciiSPrint (
         LogBuf,
         sizeof (LogBuf),
-        "MT6789 UEFI: UFS=%u ScsiPT=%u Blk=%u (Raw=%u Part=%u) FS=%u -> Loading \\EFI\\BOOT\\BOOTAA64.EFI\r\n",
+        "MT6789 UEFI: UFS=%u HCS=0x%08x HCE=0x%08x IS=0x%08x ScsiPT=%u Blk=%u (Raw=%u Part=%u) FS=%u -> Loading \\EFI\\BOOT\\BOOTAA64.EFI\r\n",
         UfsHcCount,
+        (UfsHcCount > 0) ? MmioRead32 (0x11270030u) : 0u,
+        (UfsHcCount > 0) ? MmioRead32 (0x11270034u) : 0u,
+        (UfsHcCount > 0) ? MmioRead32 (0x11270020u) : 0u,
         ScsiPtCount,
         BlkCount,
         RawBlkCount,
